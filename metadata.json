@@ -1,0 +1,6 @@
+{
+  "name": "School Management Platform",
+  "description": "A modern, mobile-first School Management & Learning Platform with role-based access for Admins, Teachers, Students, and Parents, featuring RTL support, academics, timetable, finance, and attendance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
