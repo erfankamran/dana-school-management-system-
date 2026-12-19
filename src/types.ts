@@ -13,6 +13,21 @@ export interface User {
   nationalId?: string;
 }
 
+export interface AuthenticatedUser {
+  id: string;
+  role: Role;
+  name: string;
+  nameFa: string;
+  titleFa: string;
+  titleEn: string;
+  nationalCode: string;
+  avatar: string;
+  email?: string;
+  phone?: string;
+  entityId: string;
+  isInitialPassword?: boolean;
+}
+
 export interface StudentAchievement {
   id: string;
   titleFa: string;
@@ -85,6 +100,7 @@ export interface Teacher {
   firstName?: string;
   lastName?: string;
   teacherCode: string;
+  nationalCode?: string;
   avatar: string;
   email: string;
   phone: string;
@@ -113,6 +129,7 @@ export interface Parent {
   id: string;
   name: string;
   nameFa: string;
+  nationalCode?: string;
   avatar: string;
   email: string;
   phone: string;
@@ -256,11 +273,31 @@ export interface ExamQuestion {
   id: string;
   question: string;
   questionFa: string;
-  type: 'multiple_choice' | 'true_false' | 'short_answer';
+  type: 'multiple_choice' | 'true_false' | 'short_answer' | 'essay';
   options?: string[];
   optionsFa?: string[];
   correctAnswer: number | string | boolean;
+  sampleAnswerFa?: string;
   score: number;
+}
+
+export interface ExamSubmission {
+  id: string;
+  examId: string;
+  studentId: string;
+  studentName: string;
+  studentNameFa: string;
+  classNameFa: string;
+  submittedAt: string;
+  answers: Record<string, number | string>;
+  questionScores: Record<string, number>;
+  teacherFeedbacks?: Record<string, string>;
+  overallFeedbackFa?: string;
+  autoScore: number;
+  manualScore: number;
+  totalScore: number;
+  passed: boolean;
+  gradingStatus: 'auto_graded' | 'pending_review' | 'graded';
 }
 
 export interface Exam {
@@ -287,6 +324,8 @@ export interface Exam {
     score: number;
     passed: boolean;
     submittedAt: string;
+    gradingStatus?: 'auto_graded' | 'pending_review' | 'graded';
+    overallFeedbackFa?: string;
   };
 }
 

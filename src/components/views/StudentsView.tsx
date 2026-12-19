@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Student } from '../../types';
 import {
@@ -39,50 +39,95 @@ import {
 } from '../ui/table';
 
 export const StudentsView: React.FC = () => {
-  const { students, classes, grades, attendance, assignments, exams, invoices, language, direction, t, showToast } = useApp();
+  const {
+    role,
+    currentTeacherId,
+    getTeacherClasses,
+    students,
+    classes,
+    addStudent,
+    language,
+    t
+  } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [selectedClassFilter, setSelectedClassFilter] = useState('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
 
   // Active student for the Profile Modal
   const [activeProfileStudent, setActiveProfileStudent] = useState<Student | null>(null);
-  const [activeProfileTab, setActiveProfileTab] = useState<
-    'general' | 'attendance' | 'grades' | 'reportcard' | 'assignments' | 'exams' | 'discipline' | 'finance' | 'parent'
-  >('general');
 
-  // Add student modal
+  // Add student modal (Admin only)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newStudentName, setNewStudentName] = useState('');
-  const [newStudentClass, setNewStudentClass] = useState('c-8a');
+  const [newStudentClass, setNewStudentClass] = useState(classes[0]?.id || 'c-8a');
+
+  const isAdmin = role === 'admin';
+  const availableClasses = useMemo(
+    () => (role === 'teacher' ? getTeacherClasses(currentTeacherId) : classes),
+    [role, currentTeacherId, getTeacherClasses, classes]
+  );
+
+  const scopedStudents = useMemo(() => {
+    if (role === 'teacher') {
+      const allowedIds = new Set(availableClasses.map(c => c.id));
+      return students.filter(s => allowedIds.has(s.classId));
+    }
+    return students;
+  }, [role, availableClasses, students]);
 
   // Filter logic
-  const filteredStudents = students.filter(student => {
-    const matchesSearch =
-      student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      student.nameFa.includes(searchQuery) ||
-      student.studentCode.toLowerCase().includes(searchQuery.toLowerCase());
+  const filteredStudents = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return scopedStudents.filter(student => {
+      const matchesSearch =
+        !q ||
+        student.name.toLowerCase().includes(q) ||
+        student.nameFa.includes(q) ||
+        student.studentCode.toLowerCase().includes(q);
 
-    const matchesClass = selectedClassFilter === 'all' || student.classId === selectedClassFilter;
-    const matchesStatus = selectedStatusFilter === 'all' || student.status === selectedStatusFilter;
+      const matchesClass = selectedClassFilter === 'all' || student.classId === selectedClassFilter;
+      const matchesStatus = selectedStatusFilter === 'all' || student.status === selectedStatusFilter;
 
-    return matchesSearch && matchesClass && matchesStatus;
-  });
+      return matchesSearch && matchesClass && matchesStatus;
+    });
+  }, [scopedStudents, deferredSearch, selectedClassFilter, selectedStatusFilter]);
 
   const handleOpenProfile = (student: Student) => {
     setActiveProfileStudent(student);
-    setActiveProfileTab('general');
   };
 
   const handleAddStudent = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newStudentName) return;
+    if (!isAdmin || !newStudentName.trim()) return;
+    const targetCls = classes.find(c => c.id === newStudentClass) || classes[0];
+    const nextCodeNum = 1100 + students.length + 1;
+    addStudent({
+      name: newStudentName.trim(),
+      nameFa: newStudentName.trim(),
+      studentCode: `ST-1403-${nextCodeNum}`,
+      nationalCode: `002001${String(students.length + 1).padStart(4, '0')}`,
+      avatar: '',
+      grade: targetCls?.grade || 8,
+      classId: targetCls?.id || '',
+      className: targetCls?.name || '',
+      classNameFa: targetCls?.nameFa || '',
+      parentId: 'p-1',
+      parentName: 'School Guardian',
+      parentNameFa: 'ولی ثبت‌شده',
+      parentPhone: '0912-000-0000',
+      emergencyContact: '0912-000-0000',
+      birthDate: '2010-01-01',
+      address: 'Tehran',
+      addressFa: 'تهران',
+      status: 'active',
+      financialStatus: 'pending',
+      pendingTuition: 22500000,
+      totalTuition: 22500000
+    });
     setIsAddModalOpen(false);
-    showToast(
-      language === 'fa' ? 'دانش‌آموز جدید ثبت شد' : 'Student Registered',
-      language === 'fa' ? `دانش‌آموز ${newStudentName} با موفقیت در سامانه ذخیره گردید.` : `Student ${newStudentName} registered successfully.`
-    );
     setNewStudentName('');
   };
 
@@ -115,7 +160,7 @@ export const StudentsView: React.FC = () => {
             className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-none focus:ring-1 focus:ring-zinc-950"
           >
             <option value="all">{language === 'fa' ? 'همه کلاس‌ها' : 'All Classes'}</option>
-            {classes.map(c => (
+            {availableClasses.map(c => (
               <option key={c.id} value={c.id}>
                 {language === 'fa' ? c.nameFa : c.name}
               </option>
@@ -155,15 +200,17 @@ export const StudentsView: React.FC = () => {
             </button>
           </div>
 
-          {/* Add Student button */}
-          <Button
-            size="sm"
-            onClick={() => setIsAddModalOpen(true)}
-            className="gap-1.5 h-9"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{t.addStudent}</span>
-          </Button>
+          {/* Add Student button (Admin only) */}
+          {isAdmin && (
+            <Button
+              size="sm"
+              onClick={() => setIsAddModalOpen(true)}
+              className="gap-1.5 h-9"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{t.addStudent}</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -171,8 +218,8 @@ export const StudentsView: React.FC = () => {
       <div className="flex items-center justify-between px-1 text-xs text-zinc-400">
         <span>
           {language === 'fa'
-            ? `نمایش ${filteredStudents.length} از مجموع ${students.length} دانش‌آموز`
-            : `Showing ${filteredStudents.length} of ${students.length} students`}
+            ? `نمایش ${filteredStudents.length} از مجموع ${scopedStudents.length} دانش‌آموز`
+            : `Showing ${filteredStudents.length} of ${scopedStudents.length} students`}
         </span>
       </div>
 
@@ -323,8 +370,8 @@ export const StudentsView: React.FC = () => {
         student={activeProfileStudent}
       />
 
-      {/* Add Student Modal */}
-      {isAddModalOpen && (
+      {/* Add Student Modal (Admin only) */}
+      {isAdmin && isAddModalOpen && (
         <div
           id="add-student-modal-backdrop"
           className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-100"

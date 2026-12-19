@@ -1,21 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ClassRoom } from '../../types';
 import {
   Search,
   Plus,
   Building,
-  Users,
-  Award,
   Eye,
   Edit,
   Trash2,
-  CheckCircle2,
   LayoutGrid,
   List,
-  GraduationCap,
-  Calendar,
-  Filter,
   Printer
 } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -28,9 +22,29 @@ import { ClassDetailsModal } from '../classes/ClassDetailsModal';
 import { PrintExportModal } from '../common/PrintExportModal';
 
 export const ClassesView: React.FC = () => {
-  const { classes, deleteClass } = useApp();
+  const {
+    role,
+    classes,
+    currentTeacher,
+    currentStudent,
+    getTeacherClasses,
+    deleteClass
+  } = useApp();
+
+  const isAdmin = role === 'admin';
+
+  const scopedClasses = useMemo(() => {
+    if (role === 'teacher' && currentTeacher) {
+      return getTeacherClasses(currentTeacher.id);
+    }
+    if (role === 'student' && currentStudent) {
+      return classes.filter(c => c.id === currentStudent.classId);
+    }
+    return classes;
+  }, [role, currentTeacher, getTeacherClasses, currentStudent, classes]);
 
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [gradeFilter, setGradeFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'grade' | 'name' | 'students' | 'gpa'>('grade');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -43,46 +57,50 @@ export const ClassesView: React.FC = () => {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   // Filter & Sort
-  const filtered = classes
-    .filter(c => {
-      const query = search.trim().toLowerCase();
-      const matchSearch =
-        !query ||
-        c.nameFa.toLowerCase().includes(query) ||
-        c.name.toLowerCase().includes(query) ||
-        c.homeroomTeacherNameFa.toLowerCase().includes(query) ||
-        (c.majorFa && c.majorFa.toLowerCase().includes(query)) ||
-        (c.roomNumber && c.roomNumber.includes(query));
+  const filtered = useMemo(() => {
+    const query = deferredSearch.trim().toLowerCase();
+    return scopedClasses
+      .filter(c => {
+        const matchSearch =
+          !query ||
+          c.nameFa.toLowerCase().includes(query) ||
+          c.name.toLowerCase().includes(query) ||
+          c.homeroomTeacherNameFa.toLowerCase().includes(query) ||
+          (c.majorFa && c.majorFa.toLowerCase().includes(query)) ||
+          (c.roomNumber && c.roomNumber.includes(query));
 
-      const matchGrade = gradeFilter === 'all' || String(c.grade) === gradeFilter;
+        const matchGrade = gradeFilter === 'all' || String(c.grade) === gradeFilter;
 
-      return matchSearch && matchGrade;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'students') {
-        return (b.studentCount || 0) - (a.studentCount || 0);
-      }
-      if (sortBy === 'gpa') {
-        return (b.averageGpa || 0) - (a.averageGpa || 0);
-      }
-      if (sortBy === 'name') {
-        return a.nameFa.localeCompare(b.nameFa, 'fa');
-      }
-      return a.grade - b.grade;
-    });
+        return matchSearch && matchGrade;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'students') {
+          return (b.studentCount || 0) - (a.studentCount || 0);
+        }
+        if (sortBy === 'gpa') {
+          return (b.averageGpa || 0) - (a.averageGpa || 0);
+        }
+        if (sortBy === 'name') {
+          return a.nameFa.localeCompare(b.nameFa, 'fa');
+        }
+        return a.grade - b.grade;
+      });
+  }, [scopedClasses, deferredSearch, gradeFilter, sortBy]);
 
   const handleOpenAdd = () => {
+    if (!isAdmin) return;
     setClassToEdit(null);
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (c: ClassRoom) => {
+    if (!isAdmin) return;
     setClassToEdit(c);
     setIsFormOpen(true);
   };
 
   const handleConfirmDelete = () => {
-    if (classToDelete) {
+    if (isAdmin && classToDelete) {
       deleteClass(classToDelete.id);
       setClassToDelete(null);
     }
@@ -94,33 +112,39 @@ export const ClassesView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900">
-            مدیریت کلاس‌ها و دوره‌های آموزشی
+            {role === 'teacher' ? 'کلاس‌های تحت تدریس من' : role === 'student' ? 'اطلاعات کلاس من' : 'مدیریت کلاس‌ها و دوره‌های آموزشی'}
           </h2>
           <p className="text-xs text-zinc-500 mt-1">
-            تعریف کلاس‌های درسی، تخصیص دبیران راهنما، ظرفیت اتاق‌ها و مدیریت دانش‌آموزان هر دوره
+            {isAdmin
+              ? 'تعریف کلاس‌های درسی، تخصیص دبیران راهنما، ظرفیت اتاق‌ها و مدیریت دانش‌آموزان هر دوره'
+              : 'مشاهده جزئیات کلاس، دبیر راهنما و برنامه درسی دوره'}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-center">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsPrintModalOpen(true)}
-            className="gap-2"
-          >
-            <Printer className="w-4 h-4 text-zinc-600" />
-            <span>چاپ لیست و خروجی اکسل</span>
-          </Button>
+          {(isAdmin || role === 'teacher') && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsPrintModalOpen(true)}
+              className="gap-2"
+            >
+              <Printer className="w-4 h-4 text-zinc-600" />
+              <span>چاپ لیست و خروجی اکسل</span>
+            </Button>
+          )}
 
-          <Button
-            variant="default"
-            size="sm"
-            onClick={handleOpenAdd}
-            className="gap-2 bg-zinc-900 text-white"
-          >
-            <Plus className="w-4 h-4" />
-            <span>ایجاد کلاس / دوره جدید</span>
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="default"
+              size="sm"
+              onClick={handleOpenAdd}
+              className="gap-2 bg-zinc-900 text-white"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ایجاد کلاس / دوره جدید</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -207,7 +231,7 @@ export const ClassesView: React.FC = () => {
         </div>
 
         <div className="flex items-center justify-between text-xs text-zinc-500 px-1 pt-1 border-t border-zinc-100">
-          <span>نمایش {filtered.length} کلاس از مجموع {classes.length} کلاس فعال</span>
+          <span>نمایش {filtered.length} کلاس از مجموع {scopedClasses.length} کلاس فعال</span>
           {search && (
             <button
               onClick={() => setSearch('')}
@@ -227,11 +251,15 @@ export const ClassesView: React.FC = () => {
           </div>
           <h3 className="text-sm font-semibold text-zinc-900">کلاسی با این مشخصات یافت نشد</h3>
           <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-            می‌توانید فیلتر جستجو را تغییر دهید یا با کلیک بر روی دکمه زیر کلاس جدیدی ایجاد کنید.
+            {isAdmin
+              ? 'می‌توانید فیلتر جستجو را تغییر دهید یا با کلیک بر روی دکمه زیر کلاس جدیدی ایجاد کنید.'
+              : 'می‌توانید فیلتر جستجو را تغییر دهید.'}
           </p>
-          <Button variant="outline" size="sm" onClick={handleOpenAdd}>
-            ایجاد کلاس جدید
-          </Button>
+          {isAdmin && (
+            <Button variant="outline" size="sm" onClick={handleOpenAdd}>
+              ایجاد کلاس جدید
+            </Button>
+          )}
         </div>
       ) : viewMode === 'grid' ? (
         /* 4. Grid View */
@@ -315,28 +343,32 @@ export const ClassesView: React.FC = () => {
                       className="flex-1 text-xs gap-1.5 h-8"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>جزئیات و اعضا</span>
+                      <span>{isAdmin || role === 'teacher' ? 'جزئیات و اعضا' : 'مشاهده جزئیات'}</span>
                     </Button>
 
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleOpenEdit(cls)}
-                      className="h-8 px-2.5 text-zinc-600 hover:text-zinc-900"
-                      title="ویرایش مشخصات"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </Button>
+                    {isAdmin && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenEdit(cls)}
+                          className="h-8 px-2.5 text-zinc-600 hover:text-zinc-900"
+                          title="ویرایش مشخصات"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </Button>
 
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setClassToDelete(cls)}
-                      className="h-8 px-2.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
-                      title="حذف کلاس"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setClassToDelete(cls)}
+                          className="h-8 px-2.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                          title="حذف کلاس"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -409,22 +441,26 @@ export const ClassesView: React.FC = () => {
                         >
                           مشاهده
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleOpenEdit(cls)}
-                          className="h-8 px-2 text-zinc-600 hover:text-zinc-900"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setClassToDelete(cls)}
-                          className="h-8 px-2 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        {isAdmin && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleOpenEdit(cls)}
+                              className="h-8 px-2 text-zinc-600 hover:text-zinc-900"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setClassToDelete(cls)}
+                              className="h-8 px-2 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -435,12 +471,14 @@ export const ClassesView: React.FC = () => {
         </div>
       )}
 
-      {/* 6. Form Dialog (Add / Edit) */}
-      <ClassFormDialog
-        open={isFormOpen}
-        onOpenChange={setIsFormOpen}
-        classToEdit={classToEdit}
-      />
+      {/* 6. Form Dialog (Add / Edit - Admin only) */}
+      {isAdmin && (
+        <ClassFormDialog
+          open={isFormOpen}
+          onOpenChange={setIsFormOpen}
+          classToEdit={classToEdit}
+        />
+      )}
 
       {/* 7. Large Details Modal */}
       <ClassDetailsModal
@@ -450,25 +488,29 @@ export const ClassesView: React.FC = () => {
         onEdit={c => handleOpenEdit(c)}
       />
 
-      {/* 8. Delete Confirmation Alert Dialog */}
-      <AlertDialog
-        open={!!classToDelete}
-        onOpenChange={open => !open && setClassToDelete(null)}
-        title="آیا از حذف این کلاس اطمینان دارید؟"
-        description={`با حذف «${classToDelete?.nameFa || ''}»، برنامه کلاسی و تخصیص دانش‌آموزان به این دوره لغو خواهد شد.`}
-        confirmLabel="تأیید و حذف کلاس"
-        cancelLabel="انصراف"
-        variant="destructive"
-        onConfirm={handleConfirmDelete}
-      />
+      {/* 8. Delete Confirmation Alert Dialog (Admin only) */}
+      {isAdmin && (
+        <AlertDialog
+          open={!!classToDelete}
+          onOpenChange={open => !open && setClassToDelete(null)}
+          title="آیا از حذف این کلاس اطمینان دارید؟"
+          description={`با حذف «${classToDelete?.nameFa || ''}»، برنامه کلاسی و تخصیص دانش‌آموزان به این دوره لغو خواهد شد.`}
+          confirmLabel="تأیید و حذف کلاس"
+          cancelLabel="انصراف"
+          variant="destructive"
+          onConfirm={handleConfirmDelete}
+        />
+      )}
 
       {/* 9. Print / Export Modal */}
-      <PrintExportModal
-        open={isPrintModalOpen}
-        onOpenChange={setIsPrintModalOpen}
-        defaultClassId={classes[0]?.id}
-        defaultMode="roster"
-      />
+      {(isAdmin || role === 'teacher') && (
+        <PrintExportModal
+          open={isPrintModalOpen}
+          onOpenChange={setIsPrintModalOpen}
+          defaultClassId={scopedClasses[0]?.id}
+          defaultMode="roster"
+        />
+      )}
     </div>
   );
 };

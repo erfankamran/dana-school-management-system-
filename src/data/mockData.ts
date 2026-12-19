@@ -9,12 +9,30 @@ import {
   GradeItem,
   Assignment,
   Exam,
+  ExamSubmission,
+  AuthenticatedUser,
   LearningMaterial,
   Message,
   NotificationItem,
   CalendarEvent,
   Invoice
 } from '../types';
+
+export const DEFAULT_INITIAL_PASSWORD = '123456';
+
+export const schoolAdminAccount: AuthenticatedUser = {
+  id: 'admin-1',
+  entityId: 'admin-1',
+  role: 'admin',
+  name: 'Dr. Mohammad Hosseini',
+  nameFa: 'دکتر محمد حسینی',
+  titleFa: 'مدیر کل مجتمع آموزشی دانا',
+  titleEn: 'School Principal & Administrator',
+  nationalCode: '0011223344',
+  avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+  email: 'admin@daneshyar.ir',
+  phone: '0912-345-0001'
+};
 
 // 8 Classes across Grades 7 to 12
 export const initialClasses: ClassRoom[] = [
@@ -724,6 +742,12 @@ export const initialTeachers: Teacher[] = [
   }
 ];
 
+initialTeachers.forEach((t, idx) => {
+  if (!t.nationalCode) {
+    t.nationalCode = `001001${String(idx + 1).padStart(4, '0')}`;
+  }
+});
+
 // 30 Realistic Parents (with key parent p-1 Dr. Rezaei having 2 children: Mohammad Rezaei in 8A and Sara Rezaei in 10A)
 export const initialParents: Parent[] = [
   {
@@ -792,7 +816,7 @@ for (let i = 4; i <= 30; i++) {
     id: `p-${i}`,
     name: `Mr. ${pFn} ${pLn}`,
     nameFa: `جناب آقای ${pFn} ${pLn}`,
-    avatar: `https://images.unsplash.com/photo-${1500000000000 + i * 987654}?w=150&auto=format&fit=crop&q=80`,
+    avatar: '',
     email: `parent${i}@school.edu`,
     phone: `0912-${100 + i}-${2000 + i}`,
     job: 'Professional Consultant',
@@ -805,6 +829,13 @@ for (let i = 4; i <= 30; i++) {
     addressFa: 'تهران، منطقه ۲، بلوار شهید دادمان'
   });
 }
+
+initialParents.forEach((p, idx) => {
+  if (!p.nationalCode) {
+    const numPart = p.id.replace('p-', '');
+    p.nationalCode = `003001${numPart.padStart(4, '0')}`;
+  }
+});
 
 // 100+ Students procedurally distributed across the 8 classes with key student s-1: Mohammad Rezaei
 const studentFirstNames = [
@@ -937,7 +968,7 @@ for (let i = 2; i <= 104; i++) {
     name: `${fnObj.en} ${lnObj.en}`,
     nameFa: `${fnObj.fa} ${lnObj.fa}`,
     studentCode: `ST-1403-${1000 + i}`,
-    avatar: `https://images.unsplash.com/photo-${1520000000000 + (i * 345678) % 100000000}?w=150&auto=format&fit=crop&q=80`,
+    avatar: '',
     grade: assignedClass.grade,
     classId: assignedClass.id,
     className: assignedClass.name,
@@ -959,6 +990,13 @@ for (let i = 2; i <= 104; i++) {
     emergencyContact: '021-88776655'
   });
 }
+
+initialStudents.forEach((st, idx) => {
+  if (!st.nationalCode) {
+    const numPart = st.id.replace('s-', '');
+    st.nationalCode = `002001${numPart.padStart(4, '0')}`;
+  }
+});
 
 // Timetable across Saturday to Thursday (Persian School Week)
 export const initialTimetable: TimetableSlot[] = [
@@ -1541,12 +1579,11 @@ export const initialExams: Exam[] = [
       },
       {
         id: 'q-4',
-        question: 'What is the degree of the polynomial P(x) = 4x^3 - 7x^5 + 2x - 9?',
-        questionFa: 'درجه چندجمله‌ای P(x) = 4x^3 - 7x^5 + 2x - 9 نسبت به متغیر x چند است؟',
-        type: 'multiple_choice',
-        options: ['5', '3', '7', '9'],
-        optionsFa: ['۵', '۳', '۷', '۹'],
-        correctAnswer: 0,
+        question: 'Explain step-by-step how to solve x^2 - 7x + 10 = 0 using factoring and verify both roots.',
+        questionFa: 'روش حل معادله درجه دوم x^2 - 7x + 10 = 0 به روش تجزیه را مرحله به مرحله توضیح دهید و درستی هر دو ریشه را بررسی کنید.',
+        type: 'essay',
+        correctAnswer: '',
+        sampleAnswerFa: 'ابتدا دو عدد با جمع ۷- و ضرب ۱۰ پیدا می‌کنیم که برابر ۲- و ۵- هستند. پس (x-2)(x-5)=0 و ریشه‌ها x=2 و x=5 می‌باشند.',
         score: 5
       }
     ]
@@ -1605,8 +1642,109 @@ export const initialExams: Exam[] = [
     studentResult: {
       score: 20,
       passed: true,
-      submittedAt: '2026-09-06 11:28'
+      submittedAt: '2026-09-06 11:28',
+      gradingStatus: 'auto_graded'
     }
+  },
+  {
+    id: 'ex-3',
+    title: 'Algebra & Analytic Geometry - Mixed Descriptive Exam',
+    titleFa: 'آزمون ترکیبی (تستی و تشریحی) جبر و هندسه تحلیلی',
+    subjectId: 'sub-1',
+    subjectName: 'Mathematics',
+    subjectNameFa: 'ریاضیات و حسابان',
+    classId: 'c-8a',
+    className: 'Grade 8 - Section A',
+    classNameFa: 'پایه هشتم - کلاس ۸۰۱ (الف)',
+    teacherId: 't-1',
+    teacherName: 'دکتر علیرضا تهرانی',
+    date: '2026-09-08',
+    startTime: '09:00',
+    durationMinutes: 40,
+    totalScore: 20,
+    passingScore: 12,
+    questionsCount: 3,
+    status: 'ongoing',
+    questions: [
+      {
+        id: 'q-31',
+        question: 'If f(x) = 3x - 2, what is f(4)?',
+        questionFa: 'اگر f(x) = 3x - 2 باشد، مقدار f(4) کدام است؟',
+        type: 'multiple_choice',
+        options: ['10', '12', '8', '14'],
+        optionsFa: ['۱۰', '۱۲', '۸', '۱۴'],
+        correctAnswer: 0,
+        score: 5
+      },
+      {
+        id: 'q-32',
+        question: 'Two lines with equal slopes and different y-intercepts are parallel.',
+        questionFa: 'دو خط با شیب برابر و عرض از مبدا متفاوت، با یکدیگر موازی هستند.',
+        type: 'true_false',
+        options: ['True', 'False'],
+        optionsFa: ['صحیح', 'غلط'],
+        correctAnswer: 0,
+        score: 5
+      },
+      {
+        id: 'q-33',
+        question: 'Write the equation of a line passing through A(1, 3) and B(3, 7) with complete steps.',
+        questionFa: 'معادله خطی که از دو نقطه A(1, 3) و B(3, 7) می‌گذرد را با ذکر کامل مراحل به دست آورید.',
+        type: 'essay',
+        correctAnswer: '',
+        sampleAnswerFa: 'ابتدا شیب خط m = (7-3)/(3-1) = 4/2 = 2. سپس با جایگذاری نقطه (1,3) در y - 3 = 2(x - 1)، معادله خط y = 2x + 1 به دست می‌آید.',
+        score: 10
+      }
+    ]
+  }
+];
+
+export const initialExamSubmissions: ExamSubmission[] = [
+  {
+    id: 'subm-1',
+    examId: 'ex-3',
+    studentId: 's-1',
+    studentName: 'Mohammad Rezaei',
+    studentNameFa: 'محمد رضایی',
+    classNameFa: 'پایه هشتم - کلاس ۸۰۱ (الف)',
+    submittedAt: '1404/06/17 - ۰۹:۳۲',
+    answers: {
+      'q-31': 0,
+      'q-32': 0,
+      'q-33': 'ابتدا شیب خط را محاسبه می‌کنیم: m = (7 - 3) / (3 - 1) = 4 / 2 = 2. سپس با استفاده از رابطه y - y1 = m(x - x1) داریم: y - 3 = 2(x - 1) که در نتیجه معادله خط برابر y = 2x + 1 خواهد بود.'
+    },
+    questionScores: {
+      'q-31': 5,
+      'q-32': 5
+    },
+    autoScore: 10,
+    manualScore: 0,
+    totalScore: 10,
+    passed: false,
+    gradingStatus: 'pending_review'
+  },
+  {
+    id: 'subm-2',
+    examId: 'ex-3',
+    studentId: 's-2',
+    studentName: 'Ali Hashemi',
+    studentNameFa: 'علی هاشمی',
+    classNameFa: 'پایه هشتم - کلاس ۸۰۱ (الف)',
+    submittedAt: '1404/06/17 - ۰۹:۳۶',
+    answers: {
+      'q-31': 0,
+      'q-32': 1,
+      'q-33': 'شیب برابر (7-3)/(3-1) یعنی 2 است. بنابراین معادله به فرم y = 2x + b است و چون از (1,3) می‌گذرد b = 1 می‌شود. پاسخ: y = 2x + 1'
+    },
+    questionScores: {
+      'q-31': 5,
+      'q-32': 0
+    },
+    autoScore: 5,
+    manualScore: 0,
+    totalScore: 5,
+    passed: false,
+    gradingStatus: 'pending_review'
   }
 ];
 

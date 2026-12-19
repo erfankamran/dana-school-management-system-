@@ -1,29 +1,38 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Parent } from '../../types';
 import { Search, Phone, MessageSquare } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
-import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { Avatar } from '../ui/avatar';
 
 export const ParentsView: React.FC = () => {
   const { parents, students, language, setActiveTab, t } = useApp();
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
 
-  const getParentChildren = (parent: typeof parents[0]) => {
-    return students.filter(s => parent.childrenIds?.includes(s.id));
-  };
+  const studentsById = useMemo(
+    () => new Map(students.map(s => [s.id, s])),
+    [students]
+  );
 
-  const filtered = parents.filter(p => {
-    const children = getParentChildren(p);
-    return (
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.nameFa.includes(search) ||
-      p.phone.includes(search) ||
-      children.some(c => c.nameFa.includes(search) || c.name.toLowerCase().includes(search.toLowerCase()))
-    );
-  });
+  const filtered = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return parents.filter(p => {
+      if (!q) return true;
+      const children = (p.childrenIds || [])
+        .map(id => studentsById.get(id))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.nameFa.includes(q) ||
+        p.phone.includes(q) ||
+        children.some(
+          c => c.nameFa.includes(q) || c.name.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [parents, studentsById, deferredSearch]);
 
   return (
     <div id="parents-view" className="space-y-5">
@@ -58,69 +67,76 @@ export const ParentsView: React.FC = () => {
 
       {/* 3. Parents Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-        {filtered.map(parent => (
-          <Card
-            key={parent.id}
-            className="hover:border-zinc-300 transition-colors flex flex-col justify-between"
-          >
-            <CardContent className="p-4 flex flex-col justify-between h-full space-y-3">
-              <div>
-                <div className="flex items-center gap-3 mb-2.5">
-                  <img
-                    src={parent.avatar}
-                    alt={parent.name}
-                    className="w-10 h-10 rounded-full object-cover border border-zinc-200"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div>
-                    <h4 className="text-xs font-semibold text-zinc-900">
-                      {language === 'fa' ? parent.nameFa : parent.name}
-                    </h4>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">
-                      {language === 'fa' ? 'ولی دانش‌آموز' : 'Guardian'}
-                    </p>
+        {filtered.map(parent => {
+          const children = (parent.childrenIds || [])
+            .map(id => studentsById.get(id))
+            .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+          return (
+            <Card
+              key={parent.id}
+              className="hover:border-zinc-300 transition-colors flex flex-col justify-between"
+            >
+              <CardContent className="p-4 flex flex-col justify-between h-full space-y-3">
+                <div>
+                  <div className="flex items-center gap-3 mb-2.5">
+                    <Avatar
+                      src={parent.avatar}
+                      alt={parent.name}
+                      fallback={parent.nameFa?.[0] || parent.name?.[0] || 'P'}
+                      size="lg"
+                      className="rounded-full"
+                    />
+                    <div>
+                      <h4 className="text-xs font-semibold text-zinc-900">
+                        {language === 'fa' ? parent.nameFa : parent.name}
+                      </h4>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        {language === 'fa' ? 'ولی دانش‌آموز' : 'Guardian'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 py-2.5 border-y border-zinc-100 text-xs text-zinc-600">
+                    <div className="flex justify-between">
+                      <span className="text-zinc-400 text-[11px]">فرزندان</span>
+                      <span className="font-medium text-zinc-900">
+                        {language === 'fa'
+                          ? children.map(c => c.nameFa).join('، ')
+                          : children.map(c => c.name).join(', ')}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-400 text-[11px]">شغل</span>
+                      <span className="text-zinc-700">
+                        {language === 'fa' ? parent.jobFa : parent.job}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-1.5 py-2.5 border-y border-zinc-100 text-xs text-zinc-600">
-                  <div className="flex justify-between">
-                    <span className="text-zinc-400 text-[11px]">فرزندان</span>
-                    <span className="font-medium text-zinc-900">
-                      {language === 'fa'
-                        ? getParentChildren(parent).map(c => c.nameFa).join('، ')
-                        : getParentChildren(parent).map(c => c.name).join(', ')}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-zinc-400 text-[11px]">شغل</span>
-                    <span className="text-zinc-700">
-                      {language === 'fa' ? parent.jobFa : parent.job}
-                    </span>
-                  </div>
+                <div className="pt-2 flex items-center gap-2">
+                  <a
+                    href={`tel:${parent.phone}`}
+                    className="flex-1 py-1.5 px-2.5 bg-zinc-50 hover:bg-zinc-100 text-zinc-800 text-xs font-medium rounded-lg border border-zinc-200 text-center flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-zinc-500" />
+                    <span className="font-mono text-[11px]">{parent.phone}</span>
+                  </a>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveTab('messages')}
+                    className="h-8 w-8 p-0"
+                    title="Send message"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-zinc-600" />
+                  </Button>
                 </div>
-              </div>
-
-              <div className="pt-2 flex items-center gap-2">
-                <a
-                  href={`tel:${parent.phone}`}
-                  className="flex-1 py-1.5 px-2.5 bg-zinc-50 hover:bg-zinc-100 text-zinc-800 text-xs font-medium rounded-lg border border-zinc-200 text-center flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <Phone className="w-3.5 h-3.5 text-zinc-500" />
-                  <span className="font-mono text-[11px]">{parent.phone}</span>
-                </a>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setActiveTab('messages')}
-                  className="h-8 w-8 p-0"
-                  title="Send message"
-                >
-                  <MessageSquare className="w-3.5 h-3.5 text-zinc-600" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
     </div>
   );

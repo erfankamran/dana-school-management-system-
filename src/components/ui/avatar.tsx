@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { cn } from '../../lib/utils';
+import { isSafeUrl } from '../../lib/security';
 
 export interface AvatarProps extends React.HTMLAttributes<HTMLDivElement> {
   src?: string;
@@ -8,7 +9,7 @@ export interface AvatarProps extends React.HTMLAttributes<HTMLDivElement> {
   size?: 'sm' | 'default' | 'lg' | 'xl';
 }
 
-export const Avatar: React.FC<AvatarProps> = ({
+export const Avatar: React.FC<AvatarProps> = React.memo(({
   src,
   alt = '',
   fallback = 'U',
@@ -18,6 +19,10 @@ export const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const [imageError, setImageError] = React.useState(false);
 
+  React.useEffect(() => {
+    setImageError(false);
+  }, [src]);
+
   const sizeClasses = {
     sm: 'w-7 h-7 text-[10px]',
     default: 'w-8 h-8 text-xs',
@@ -25,19 +30,24 @@ export const Avatar: React.FC<AvatarProps> = ({
     xl: 'w-14 h-14 text-base'
   };
 
+  const validSrc = src && isSafeUrl(src) ? src : '';
+
   return (
     <div
       className={cn(
-        'relative flex shrink-0 overflow-hidden rounded-lg bg-zinc-100 border border-zinc-200/60 font-medium text-zinc-600 select-none items-center justify-center',
+        'relative flex shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-zinc-100 to-zinc-200/80 border border-zinc-200/60 font-medium text-zinc-700 select-none items-center justify-center',
         sizeClasses[size],
         className
       )}
       {...props}
     >
-      {src && !imageError ? (
+      {validSrc && !imageError ? (
         <img
-          src={src}
+          src={validSrc}
           alt={alt}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
           onError={() => setImageError(true)}
           className="aspect-square h-full w-full object-cover"
         />
@@ -46,4 +56,5 @@ export const Avatar: React.FC<AvatarProps> = ({
       )}
     </div>
   );
-};
+});
+Avatar.displayName = 'Avatar';

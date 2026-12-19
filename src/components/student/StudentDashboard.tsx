@@ -19,6 +19,7 @@ import { Badge } from '../ui/badge';
 export const StudentDashboard: React.FC = () => {
   const {
     students,
+    currentStudent,
     grades,
     assignments,
     exams,
@@ -29,7 +30,7 @@ export const StudentDashboard: React.FC = () => {
     t
   } = useApp();
 
-  const student = students.find(s => s.id === 's-1') || students[0];
+  const student = currentStudent || students[0];
   const studentGrades = grades.filter(g => g.studentId === student.id);
   const pendingAssignments = assignments.filter(
     a => a.classId === student.classId && a.studentSubmissionStatus === 'pending'

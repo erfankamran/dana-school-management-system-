@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Teacher } from '../../types';
 import {
@@ -28,9 +28,11 @@ import { TeacherFormDialog } from '../teachers/TeacherFormDialog';
 import { TeacherProfileModal } from '../teachers/TeacherProfileModal';
 
 export const TeachersView: React.FC = () => {
-  const { teachers, deleteTeacher, toggleTeacherStatus, language } = useApp();
+  const { role, teachers, deleteTeacher, toggleTeacherStatus } = useApp();
+  const isAdmin = role === 'admin';
 
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'on_leave' | 'part_time'>('all');
   const [sortBy, setSortBy] = useState<'name' | 'experience' | 'hours'>('name');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -42,33 +44,36 @@ export const TeachersView: React.FC = () => {
   const [teacherToDelete, setTeacherToDelete] = useState<Teacher | null>(null);
 
   // Filter & Sort
-  const filtered = teachers
-    .filter(teacher => {
-      const query = search.trim().toLowerCase();
-      const matchSearch =
-        !query ||
-        teacher.nameFa.toLowerCase().includes(query) ||
-        teacher.name.toLowerCase().includes(query) ||
-        (teacher.teacherCode && teacher.teacherCode.toLowerCase().includes(query)) ||
-        (teacher.phone && teacher.phone.includes(query)) ||
-        (teacher.specialtyFa && teacher.specialtyFa.toLowerCase().includes(query)) ||
-        teacher.subjectNamesFa.some(s => s.toLowerCase().includes(query));
+  const filtered = useMemo(() => {
+    const query = deferredSearch.trim().toLowerCase();
+    return teachers
+      .filter(teacher => {
+        const matchSearch =
+          !query ||
+          teacher.nameFa.toLowerCase().includes(query) ||
+          teacher.name.toLowerCase().includes(query) ||
+          (teacher.teacherCode && teacher.teacherCode.toLowerCase().includes(query)) ||
+          (teacher.phone && teacher.phone.includes(query)) ||
+          (teacher.specialtyFa && teacher.specialtyFa.toLowerCase().includes(query)) ||
+          teacher.subjectNamesFa.some(s => s.toLowerCase().includes(query));
 
-      const matchStatus = statusFilter === 'all' || teacher.status === statusFilter;
+        const matchStatus = statusFilter === 'all' || teacher.status === statusFilter;
 
-      return matchSearch && matchStatus;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'experience') {
-        return (b.experienceYears || 0) - (a.experienceYears || 0);
-      }
-      if (sortBy === 'hours') {
-        return (b.weeklyHours || 0) - (a.weeklyHours || 0);
-      }
-      return (a.nameFa || a.name).localeCompare(b.nameFa || b.name, 'fa');
-    });
+        return matchSearch && matchStatus;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'experience') {
+          return (b.experienceYears || 0) - (a.experienceYears || 0);
+        }
+        if (sortBy === 'hours') {
+          return (b.weeklyHours || 0) - (a.weeklyHours || 0);
+        }
+        return (a.nameFa || a.name).localeCompare(b.nameFa || b.name, 'fa');
+      });
+  }, [teachers, deferredSearch, statusFilter, sortBy]);
 
   const handleOpenAdd = () => {
+    if (!isAdmin) return;
     setTeacherToEdit(null);
     setIsFormOpen(true);
   };
@@ -98,15 +103,17 @@ export const TeachersView: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="default"
-          size="sm"
-          onClick={handleOpenAdd}
-          className="gap-2 shrink-0 self-start sm:self-center"
-        >
-          <Plus className="w-4 h-4" />
-          <span>افزودن معلم جدید</span>
-        </Button>
+        {isAdmin && (
+          <Button
+            variant="default"
+            size="sm"
+            onClick={handleOpenAdd}
+            className="gap-2 shrink-0 self-start sm:self-center"
+          >
+            <Plus className="w-4 h-4" />
+            <span>افزودن معلم جدید</span>
+          </Button>
+        )}
       </div>
 
       {/* 2. Search and Filter Toolbar */}
@@ -306,25 +313,29 @@ export const TeachersView: React.FC = () => {
                       <span>مشاهده پروفایل</span>
                     </Button>
 
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleOpenEdit(teacher)}
-                      className="h-8 px-2.5 text-zinc-600 hover:text-zinc-900"
-                      title="ویرایش مشخصات"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </Button>
+                    {isAdmin && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenEdit(teacher)}
+                          className="h-8 px-2.5 text-zinc-600 hover:text-zinc-900"
+                          title="ویرایش مشخصات"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </Button>
 
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setTeacherToDelete(teacher)}
-                      className="h-8 px-2.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
-                      title="حذف معلم"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setTeacherToDelete(teacher)}
+                          className="h-8 px-2.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                          title="حذف معلم"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
               </CardContent>

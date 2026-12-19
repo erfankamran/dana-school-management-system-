@@ -45,6 +45,7 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
   onEdit
 }) => {
   const {
+    role,
     students,
     teachers,
     subjects,
@@ -54,7 +55,10 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
     removeStudentFromClass
   } = useApp();
 
-  const [activeTabName, setActiveTabName] = useState('students');
+  const isAdmin = role === 'admin';
+  const canStaffAct = role === 'admin' || role === 'teacher';
+
+  const [activeTabName, setActiveTabName] = useState(canStaffAct ? 'students' : 'subjects');
   const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
   const [selectedStudentToAdd, setSelectedStudentToAdd] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
@@ -155,61 +159,67 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
               </p>
             </div>
 
-            {/* Quick Actions */}
-            <div className="flex flex-wrap items-center gap-2 self-start md:self-center shrink-0">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsAttendanceModalOpen(true)}
-                className="text-xs gap-1.5 bg-zinc-50 border-zinc-200 hover:bg-zinc-100 text-zinc-900"
-              >
-                <Zap className="w-3.5 h-3.5 text-amber-500" />
-                <span>حضور و غیاب</span>
-              </Button>
+            {/* Quick Actions (Scoped by Role) */}
+            {canStaffAct && (
+              <div className="flex flex-wrap items-center gap-2 self-start md:self-center shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsAttendanceModalOpen(true)}
+                  className="text-xs gap-1.5 bg-zinc-50 border-zinc-200 hover:bg-zinc-100 text-zinc-900"
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  <span>حضور و غیاب</span>
+                </Button>
 
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsGradingModalOpen(true)}
-                className="text-xs gap-1.5 bg-zinc-50 border-zinc-200 hover:bg-zinc-100 text-zinc-900"
-              >
-                <Award className="w-3.5 h-3.5 text-emerald-600" />
-                <span>نمره‌دهی</span>
-              </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsGradingModalOpen(true)}
+                  className="text-xs gap-1.5 bg-zinc-50 border-zinc-200 hover:bg-zinc-100 text-zinc-900"
+                >
+                  <Award className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>نمره‌دهی</span>
+                </Button>
 
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsPrintModalOpen(true)}
-                className="text-xs gap-1.5"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>چاپ و اکسل</span>
-              </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsPrintModalOpen(true)}
+                  className="text-xs gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>چاپ و اکسل</span>
+                </Button>
 
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsAddStudentOpen(true)}
-                className="text-xs gap-1.5"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>افزودن دانش‌آموز</span>
-              </Button>
+                {isAdmin && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsAddStudentOpen(true)}
+                      className="text-xs gap-1.5"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>افزودن دانش‌آموز</span>
+                    </Button>
 
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() => {
-                  onOpenChange(false);
-                  onEdit(classItem);
-                }}
-                className="text-xs gap-1.5 bg-zinc-900 text-white"
-              >
-                <Edit className="w-3.5 h-3.5" />
-                <span>ویرایش کلاس</span>
-              </Button>
-            </div>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onEdit(classItem);
+                      }}
+                      className="text-xs gap-1.5 bg-zinc-900 text-white"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                      <span>ویرایش کلاس</span>
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Quick Metrics Bar */}
@@ -261,9 +271,11 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6">
           <Tabs value={activeTabName} onValueChange={setActiveTabName} className="space-y-5">
             <TabsList className="bg-white p-1 border border-zinc-200/80 rounded-xl flex flex-wrap h-auto gap-1">
-              <TabsTrigger value="students" className="text-xs py-2 px-3">
-                دانش‌آموزان کلاس ({classStudents.length})
-              </TabsTrigger>
+              {canStaffAct && (
+                <TabsTrigger value="students" className="text-xs py-2 px-3">
+                  دانش‌آموزان کلاس ({classStudents.length})
+                </TabsTrigger>
+              )}
               <TabsTrigger value="teachers" className="text-xs py-2 px-3">
                 دبیران و کادر آموزشی
               </TabsTrigger>
@@ -281,10 +293,10 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
               </TabsTrigger>
             </TabsList>
 
-            {/* TAB 1: Students in this class */}
-            <TabsContent value="students" className="space-y-4">
-              {/* Add Student Bar */}
-              {isAddStudentOpen && (
+            {/* TAB 1: Students in this class (Staff only) */}
+            {canStaffAct && <TabsContent value="students" className="space-y-4">
+              {/* Add Student Bar (Admin only) */}
+              {isAdmin && isAddStudentOpen && (
                 <div className="bg-white p-4 rounded-xl border border-zinc-900/20 shadow-sm space-y-3 animate-in fade-in duration-150">
                   <div className="flex items-center justify-between">
                     <h5 className="text-xs font-bold text-zinc-900">
@@ -407,17 +419,19 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
                                   <FileText className="w-3 h-3 text-zinc-500" />
                                   <span>رزومه (CV)</span>
                                 </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => removeStudentFromClass(classItem.id, st.id)}
-                                  className="h-7 text-xs text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
-                                  title="خروج از این کلاس"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 mr-1" />
-                                  <span>خروج</span>
-                                </Button>
+                                {isAdmin && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => removeStudentFromClass(classItem.id, st.id)}
+                                    className="h-7 text-xs text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                                    title="خروج از این کلاس"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 mr-1" />
+                                    <span>خروج</span>
+                                  </Button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -427,7 +441,7 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
                   </div>
                 )}
               </div>
-            </TabsContent>
+            </TabsContent>}
 
             {/* TAB 2: Teachers of this class */}
             <TabsContent value="teachers" className="space-y-4">
@@ -637,36 +651,34 @@ export const ClassDetailsModal: React.FC<ClassDetailsModalProps> = ({
         </div>
       </div>
 
-      {/* Quick Attendance Modal */}
-      <QuickAttendanceModal
-        open={isAttendanceModalOpen}
-        onOpenChange={setIsAttendanceModalOpen}
-        defaultClassId={classItem.id}
-      />
-
-      {/* Quick Grading Modal */}
-      <QuickGradingModal
-        open={isGradingModalOpen}
-        onOpenChange={setIsGradingModalOpen}
-        defaultClassId={classItem.id}
-      />
-
-      {/* Print & Export Modal */}
-      <PrintExportModal
-        open={isPrintModalOpen}
-        onOpenChange={setIsPrintModalOpen}
-        defaultClassId={classItem.id}
-        defaultMode="roster"
-      />
-
-      {/* Student Academic CV & Comprehensive Portfolio Modal */}
-      <StudentCvModal
-        open={!!selectedStudentForCv}
-        onOpenChange={open => {
-          if (!open) setSelectedStudentForCv(null);
-        }}
-        student={selectedStudentForCv}
-      />
+      {/* Staff-only Modals */}
+      {canStaffAct && (
+        <>
+          <QuickAttendanceModal
+            open={isAttendanceModalOpen}
+            onOpenChange={setIsAttendanceModalOpen}
+            defaultClassId={classItem.id}
+          />
+          <QuickGradingModal
+            open={isGradingModalOpen}
+            onOpenChange={setIsGradingModalOpen}
+            defaultClassId={classItem.id}
+          />
+          <PrintExportModal
+            open={isPrintModalOpen}
+            onOpenChange={setIsPrintModalOpen}
+            defaultClassId={classItem.id}
+            defaultMode="roster"
+          />
+          <StudentCvModal
+            open={!!selectedStudentForCv}
+            onOpenChange={open => {
+              if (!open) setSelectedStudentForCv(null);
+            }}
+            student={selectedStudentForCv}
+          />
+        </>
+      )}
     </Dialog>
   );
 };

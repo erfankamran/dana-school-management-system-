@@ -11,6 +11,7 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
+import { Avatar } from '../ui/avatar';
 
 export const MessagingView: React.FC = () => {
   const { messages, sendMessage, teachers, language, t } = useApp();
@@ -132,11 +133,11 @@ export const MessagingView: React.FC = () => {
               {/* Message Header */}
               <div className="p-4 bg-white border-b border-zinc-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <img
+                  <Avatar
                     src={activeMessage.senderAvatar}
                     alt={activeMessage.senderName}
-                    className="w-9 h-9 rounded-full object-cover border border-zinc-200"
-                    referrerPolicy="no-referrer"
+                    fallback={activeMessage.senderNameFa[0] || '؟'}
+                    size="default"
                   />
                   <div>
                     <h4 className="text-xs font-semibold text-zinc-900">

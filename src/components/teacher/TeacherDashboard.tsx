@@ -22,9 +22,11 @@ import { CreateExamModal } from './CreateExamModal';
 export const TeacherDashboard: React.FC = () => {
   const {
     students,
-    classes,
     assignments,
     exams,
+    currentTeacherId,
+    currentTeacher,
+    getTeacherClasses,
     language,
     setActiveTab,
     t
@@ -32,10 +34,11 @@ export const TeacherDashboard: React.FC = () => {
 
   const [isCreateExamOpen, setIsCreateExamOpen] = useState(false);
 
-  const teacherClasses = classes.filter(c => ['c-7a', 'c-8a', 'c-10a'].includes(c.id));
-  const teacherStudents = students.filter(s => ['c-7a', 'c-8a', 'c-10a'].includes(s.classId));
-  const teacherAssignments = assignments.filter(a => a.teacherId === 't-1');
-  const teacherExams = exams.filter(e => e.teacherId === 't-1');
+  const teacherClasses = getTeacherClasses(currentTeacherId);
+  const teacherClassIds = teacherClasses.map(c => c.id);
+  const teacherStudents = students.filter(s => teacherClassIds.includes(s.classId));
+  const teacherAssignments = assignments.filter(a => a.teacherId === currentTeacherId);
+  const teacherExams = exams.filter(e => e.teacherId === currentTeacherId);
 
   const pendingSubmissions = teacherAssignments.reduce(
     (acc, a) => acc + (a.totalSubmissions - a.reviewedSubmissions),
@@ -49,16 +52,20 @@ export const TeacherDashboard: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-900">
-              {t.teacherDashboardGreeting}
+              {language === 'fa'
+                ? `${t.teacherDashboardGreeting}، ${currentTeacher?.nameFa || ''}`
+                : `${t.teacherDashboardGreeting}, ${currentTeacher?.name || ''}`}
             </h2>
             <Badge variant="neutral" className="text-[10px] font-normal">
-              {language === 'fa' ? 'دپارتمان ریاضیات' : 'Mathematics Dept'}
+              {language === 'fa'
+                ? currentTeacher?.subjectNamesFa?.[0] || 'کادر آموزشی'
+                : currentTeacher?.subjectNames?.[0] || 'Faculty'}
             </Badge>
           </div>
           <p className="text-xs text-zinc-500 leading-relaxed max-w-xl">
             {language === 'fa'
-              ? 'امروز ۳ زنگ تدریس دارید. حضور و غیاب زنگ اول ثبت و پاسخ تمرین‌ها آماده بررسی هستند.'
-              : 'You have 3 classes scheduled today. Student submissions are ready for your evaluation.'}
+              ? `شما ${teacherClasses.length} کلاس فعال تحت تدریس دارید. حضور و غیاب و پاسخ‌های تشریحی آزمون‌ها آماده بررسی است.`
+              : `You have ${teacherClasses.length} active classes scheduled. Student submissions are ready for your evaluation.`}
           </p>
         </div>
 

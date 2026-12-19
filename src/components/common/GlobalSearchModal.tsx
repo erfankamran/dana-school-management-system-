@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { useApp } from '../../context/AppContext';
+import { canAccessTab } from '../../lib/permissions';
+import { Avatar } from '../ui/avatar';
 import {
   Search,
   User,
   BookOpen,
   GraduationCap,
   ClipboardList,
-  FileCheck,
   X,
   ArrowLeft,
   ArrowRight,
@@ -15,12 +16,14 @@ import {
   Calendar,
   CreditCard,
   UserCheck,
-  Users
+  FileCheck
 } from 'lucide-react';
-import { Badge } from '../ui/badge';
 
-export const GlobalSearchModal: React.FC = () => {
+export const GlobalSearchModal: React.FC = React.memo(() => {
   const {
+    role,
+    currentTeacherId,
+    getTeacherClasses,
     isSearchOpen,
     setIsSearchOpen,
     language,
@@ -29,12 +32,12 @@ export const GlobalSearchModal: React.FC = () => {
     classes,
     assignments,
     exams,
-    parents,
     setActiveTab,
     direction
   } = useApp();
 
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -53,82 +56,101 @@ export const GlobalSearchModal: React.FC = () => {
 
   useEffect(() => {
     if (isSearchOpen) {
-      setTimeout(() => inputRef.current?.focus(), 50);
-    } else {
-      setQuery('');
+      const id = setTimeout(() => inputRef.current?.focus(), 50);
+      return () => clearTimeout(id);
     }
+    setQuery('');
   }, [isSearchOpen]);
 
+  const q = deferredQuery.trim().toLowerCase();
+
+  const quickNav = useMemo(() => {
+    const items = [
+      { id: 'students', label: language === 'fa' ? 'دانش‌آموزان' : 'Students', icon: GraduationCap },
+      { id: 'attendance', label: language === 'fa' ? 'حضور و غیاب' : 'Attendance', icon: UserCheck },
+      { id: 'schedule', label: language === 'fa' ? 'برنامه هفتگی' : 'Timetable', icon: Calendar },
+      { id: 'assignments', label: language === 'fa' ? 'تکالیف درسی' : 'Assignments', icon: ClipboardList },
+      { id: 'exams', label: language === 'fa' ? 'آزمون‌های آنلاین' : 'Online Exams', icon: FileCheck },
+      { id: 'messages', label: language === 'fa' ? 'پیام‌رسان داخلی' : 'Messages', icon: MessageSquare },
+      { id: 'finance', label: language === 'fa' ? 'امور مالی و شهریه' : 'Tuition & Finance', icon: CreditCard },
+      { id: 'settings', label: language === 'fa' ? 'تنظیمات سامانه' : 'Settings', icon: Settings }
+    ].filter(item => canAccessTab(role, item.id));
+
+    return items.filter(item => !q || item.label.toLowerCase().includes(q));
+  }, [role, language, q]);
+
+  const scopedStudents = useMemo(() => {
+    if (!canAccessTab(role, 'students')) return [];
+    if (role === 'teacher') {
+      const allowedClassIds = new Set(getTeacherClasses(currentTeacherId).map(c => c.id));
+      return students.filter(s => allowedClassIds.has(s.classId));
+    }
+    return students;
+  }, [role, currentTeacherId, getTeacherClasses, students]);
+
+  const filteredStudents = useMemo(() => {
+    if (!q || scopedStudents.length === 0) return [];
+    return scopedStudents
+      .filter(
+        s =>
+          s.name.toLowerCase().includes(q) ||
+          s.nameFa.includes(q) ||
+          s.studentCode.toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+  }, [q, scopedStudents]);
+
+  const filteredTeachers = useMemo(() => {
+    if (!q || !canAccessTab(role, 'teachers')) return [];
+    return teachers
+      .filter(
+        t =>
+          t.name.toLowerCase().includes(q) ||
+          t.nameFa.includes(q) ||
+          t.subjectNames.some(s => s.toLowerCase().includes(q)) ||
+          t.subjectNamesFa.some(s => s.includes(q))
+      )
+      .slice(0, 3);
+  }, [q, role, teachers]);
+
+  const filteredClasses = useMemo(() => {
+    if (!q || !canAccessTab(role, 'classes')) return [];
+    const pool = role === 'teacher' ? getTeacherClasses(currentTeacherId) : classes;
+    return pool
+      .filter(
+        c =>
+          c.name.toLowerCase().includes(q) ||
+          c.nameFa.includes(q) ||
+          c.roomNumber.includes(q)
+      )
+      .slice(0, 3);
+  }, [q, role, currentTeacherId, getTeacherClasses, classes]);
+
+  const filteredAssignments = useMemo(() => {
+    if (!q || !canAccessTab(role, 'assignments')) return [];
+    return assignments
+      .filter(
+        a =>
+          a.title.toLowerCase().includes(q) ||
+          a.titleFa.includes(q) ||
+          a.subjectName.toLowerCase().includes(q)
+      )
+      .slice(0, 3);
+  }, [q, role, assignments]);
+
+  const filteredExams = useMemo(() => {
+    if (!q || !canAccessTab(role, 'exams')) return [];
+    return exams
+      .filter(
+        e =>
+          e.title.toLowerCase().includes(q) ||
+          e.titleFa.includes(q) ||
+          e.subjectName.toLowerCase().includes(q)
+      )
+      .slice(0, 3);
+  }, [q, role, exams]);
+
   if (!isSearchOpen) return null;
-
-  const q = query.trim().toLowerCase();
-
-  const quickNav = [
-    { id: 'students', label: language === 'fa' ? 'دانش‌آموزان' : 'Students', icon: GraduationCap },
-    { id: 'attendance', label: language === 'fa' ? 'حضور و غیاب' : 'Attendance', icon: UserCheck },
-    { id: 'schedule', label: language === 'fa' ? 'برنامه هفتگی' : 'Timetable', icon: Calendar },
-    { id: 'assignments', label: language === 'fa' ? 'تکالیف درسی' : 'Assignments', icon: ClipboardList },
-    { id: 'exams', label: language === 'fa' ? 'آزمون‌های آنلاین' : 'Online Exams', icon: FileCheck },
-    { id: 'messages', label: language === 'fa' ? 'پیام‌رسان داخلی' : 'Messages', icon: MessageSquare },
-    { id: 'finance', label: language === 'fa' ? 'امور مالی و شهریه' : 'Tuition & Finance', icon: CreditCard },
-    { id: 'settings', label: language === 'fa' ? 'تنظیمات سامانه' : 'Settings', icon: Settings }
-  ].filter(item => !q || item.label.toLowerCase().includes(q));
-
-  const filteredStudents = q
-    ? students
-        .filter(
-          s =>
-            s.name.toLowerCase().includes(q) ||
-            s.nameFa.includes(q) ||
-            s.studentCode.toLowerCase().includes(q)
-        )
-        .slice(0, 4)
-    : [];
-
-  const filteredTeachers = q
-    ? teachers
-        .filter(
-          t =>
-            t.name.toLowerCase().includes(q) ||
-            t.nameFa.includes(q) ||
-            t.subjectNames.some(s => s.toLowerCase().includes(q)) ||
-            t.subjectNamesFa.some(s => s.includes(q))
-        )
-        .slice(0, 3)
-    : [];
-
-  const filteredClasses = q
-    ? classes
-        .filter(
-          c =>
-            c.name.toLowerCase().includes(q) ||
-            c.nameFa.includes(q) ||
-            c.roomNumber.includes(q)
-        )
-        .slice(0, 3)
-    : [];
-
-  const filteredAssignments = q
-    ? assignments
-        .filter(
-          a =>
-            a.title.toLowerCase().includes(q) ||
-            a.titleFa.includes(q) ||
-            a.subjectName.toLowerCase().includes(q)
-        )
-        .slice(0, 3)
-    : [];
-
-  const filteredExams = q
-    ? exams
-        .filter(
-          e =>
-            e.title.toLowerCase().includes(q) ||
-            e.titleFa.includes(q) ||
-            e.subjectName.toLowerCase().includes(q)
-        )
-        .slice(0, 3)
-    : [];
 
   const handleSelect = (tab: string) => {
     setActiveTab(tab);
@@ -164,8 +186,8 @@ export const GlobalSearchModal: React.FC = () => {
             onChange={e => setQuery(e.target.value)}
             placeholder={
               language === 'fa'
-                ? 'جستجوی سریع دانش‌آموز، درس، کلاس، تکلیف، رویداد...'
-                : 'Search students, faculty, classes, exams, settings...'
+                ? 'جستجوی سریع بخش‌ها، کلاس، تکلیف، آزمون...'
+                : 'Search modules, classes, exams, settings...'
             }
             className="flex-1 bg-transparent border-none text-zinc-900 placeholder:text-zinc-400 focus:outline-none text-xs sm:text-sm font-normal"
           />
@@ -187,7 +209,7 @@ export const GlobalSearchModal: React.FC = () => {
           {!q && (
             <div>
               <p className="text-[11px] font-medium text-zinc-400 px-3 py-1.5 select-none">
-                {language === 'fa' ? 'دسترسی‌های سریع' : 'Quick Navigation'}
+                {language === 'fa' ? 'دسترسی‌های سریع مجاز' : 'Quick Navigation'}
               </p>
               <div className="grid grid-cols-2 gap-1 px-1">
                 {quickNav.map(item => {
@@ -213,7 +235,7 @@ export const GlobalSearchModal: React.FC = () => {
             </div>
           )}
 
-          {/* Students */}
+          {/* Students (Admin / Teacher scoped only) */}
           {filteredStudents.length > 0 && (
             <div>
               <p className="text-[11px] font-medium text-zinc-400 px-3 py-1 flex items-center gap-1.5">
@@ -228,10 +250,11 @@ export const GlobalSearchModal: React.FC = () => {
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-zinc-100 transition-colors text-start group"
                   >
                     <div className="flex items-center gap-2.5">
-                      <img
+                      <Avatar
                         src={student.avatar}
                         alt={student.name}
-                        className="w-6 h-6 rounded-md object-cover border border-zinc-200"
+                        fallback={student.nameFa?.[0] || student.name?.[0] || 'S'}
+                        size="sm"
                       />
                       <div>
                         <p className="text-xs font-medium text-zinc-900 group-hover:text-zinc-950">
@@ -254,7 +277,7 @@ export const GlobalSearchModal: React.FC = () => {
             </div>
           )}
 
-          {/* Teachers */}
+          {/* Teachers (Admin only) */}
           {filteredTeachers.length > 0 && (
             <div>
               <p className="text-[11px] font-medium text-zinc-400 px-3 py-1 flex items-center gap-1.5">
@@ -269,10 +292,11 @@ export const GlobalSearchModal: React.FC = () => {
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-zinc-100 transition-colors text-start group"
                   >
                     <div className="flex items-center gap-2.5">
-                      <img
+                      <Avatar
                         src={teacher.avatar}
                         alt={teacher.name}
-                        className="w-6 h-6 rounded-md object-cover border border-zinc-200"
+                        fallback={teacher.nameFa?.[0] || teacher.name?.[0] || 'T'}
+                        size="sm"
                       />
                       <div>
                         <p className="text-xs font-medium text-zinc-900 group-hover:text-zinc-950">
@@ -362,6 +386,39 @@ export const GlobalSearchModal: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Exams */}
+          {filteredExams.length > 0 && (
+            <div>
+              <p className="text-[11px] font-medium text-zinc-400 px-3 py-1 flex items-center gap-1.5">
+                <FileCheck className="w-3.5 h-3.5" />
+                <span>{language === 'fa' ? 'آزمون‌ها' : 'Exams'}</span>
+              </p>
+              <div className="space-y-0.5 mt-1">
+                {filteredExams.map(ex => (
+                  <button
+                    key={ex.id}
+                    onClick={() => handleSelect('exams')}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-zinc-100 transition-colors text-start group"
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-zinc-900 group-hover:text-zinc-950">
+                        {language === 'fa' ? ex.titleFa : ex.title}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {language === 'fa' ? ex.subjectNameFa : ex.subjectName} • {ex.date}
+                      </p>
+                    </div>
+                    {direction === 'rtl' ? (
+                      <ArrowLeft className="w-3.5 h-3.5 text-zinc-300 group-hover:text-zinc-600" />
+                    ) : (
+                      <ArrowRight className="w-3.5 h-3.5 text-zinc-300 group-hover:text-zinc-600" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Command Footer */}
@@ -372,4 +429,5 @@ export const GlobalSearchModal: React.FC = () => {
       </div>
     </div>
   );
-};
+});
+GlobalSearchModal.displayName = 'GlobalSearchModal';

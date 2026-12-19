@@ -20,6 +20,7 @@ import { Avatar } from '../ui/avatar';
 export const ParentDashboard: React.FC = () => {
   const {
     students,
+    currentParent,
     grades,
     invoices,
     selectedParentChildId,
@@ -30,7 +31,9 @@ export const ParentDashboard: React.FC = () => {
     t
   } = useApp();
 
-  const myChildren = students.filter(s => s.id === 's-1' || s.id === 's-27');
+  const myChildren = currentParent?.childrenIds?.length
+    ? students.filter(s => currentParent.childrenIds.includes(s.id))
+    : students.filter(s => s.id === 's-1' || s.id === 's-27');
   const currentChild =
     myChildren.find(c => c.id === selectedParentChildId) || myChildren[0] || students[0];
 

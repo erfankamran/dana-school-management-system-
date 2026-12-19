@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Role } from '../../types';
 import {
@@ -12,17 +12,20 @@ import {
   ChevronDown,
   Check,
   Menu,
-  Sparkles
+  Sparkles,
+  LogOut
 } from 'lucide-react';
 import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
+import { Avatar } from '../ui/avatar';
 
 interface HeaderProps {
   onToggleMobileSidebar?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar }) => {
+export const Header: React.FC<HeaderProps> = React.memo(({ onToggleMobileSidebar }) => {
   const {
+    authenticatedUser,
+    logout,
     role,
     setRole,
     language,
@@ -39,6 +42,31 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar }) => {
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!roleDropdownOpen && !langDropdownOpen && !notifDropdownOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setRoleDropdownOpen(false);
+        setLangDropdownOpen(false);
+        setNotifDropdownOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setRoleDropdownOpen(false);
+        setLangDropdownOpen(false);
+        setNotifDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [roleDropdownOpen, langDropdownOpen, notifDropdownOpen]);
 
   const unreadNotifs = notifications.filter(n => !n.read);
 
@@ -69,37 +97,21 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar }) => {
     }
   ];
 
-  const currentUser = {
-    admin: {
-      name: 'Dr. Mohammad Hosseini',
-      nameFa: 'دکتر محمد حسینی',
-      title: 'مدیریت مجتمع آموزشی',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
-    },
-    teacher: {
-      name: 'Dr. Alireza Tehrani',
-      nameFa: 'دکتر علیرضا تهرانی',
-      title: 'دبیر ریاضیات و فیزیک',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
-    },
-    student: {
-      name: 'Mohammad Rezaei',
-      nameFa: 'محمد رضایی',
-      title: 'پایه هشتم (کلاس ۸۰۱)',
-      avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80'
-    },
-    parent: {
-      name: 'Eng. Ahmad Rezaei',
-      nameFa: 'مهندس احمد رضایی',
-      title: 'ولی دانش‌آموز',
-      avatar: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80'
-    }
-  }[role];
+  const currentUser = authenticatedUser || {
+    name: 'User',
+    nameFa: 'کاربر',
+    titleFa: '',
+    titleEn: '',
+    nationalCode: '',
+    avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80'
+  };
 
+  const isActualAdmin = authenticatedUser?.role === 'admin';
   const pageTitle = t[activeTab as keyof typeof t] || activeTab;
 
   return (
     <header
+      ref={headerRef}
       id="global-header"
       className="sticky top-0 z-30 flex items-center justify-between h-15 px-4 sm:px-6 bg-white/75 backdrop-blur-2xl border-b border-white/80 shadow-[0_4px_25px_rgba(0,0,0,0.03)] transition-all"
     >
@@ -153,62 +165,64 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar }) => {
           </span>
         </button>
 
-        {/* Role Switcher */}
-        <div className="relative">
-          <button
-            onClick={() => {
-              setRoleDropdownOpen(!roleDropdownOpen);
-              setLangDropdownOpen(false);
-              setNotifDropdownOpen(false);
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-xl text-zinc-700 glass-pill hover:bg-white/90 transition-colors"
-            title={t.switchRole}
-          >
-            <span className="text-zinc-400 text-[11px] hidden sm:inline">{language === 'fa' ? 'نقش:' : 'Role:'}</span>
-            <span className="font-semibold text-zinc-900">{t[role]}</span>
-            <ChevronDown className="w-3 h-3 text-zinc-400" />
-          </button>
-
-          {roleDropdownOpen && (
-            <div
-              className="absolute end-0 mt-2 w-64 glass-panel rounded-2xl p-2 z-50 animate-in fade-in duration-100 bg-white/95 border border-white/90 shadow-xl"
-              onClick={e => e.stopPropagation()}
+        {/* Role Switcher (strictly only for authenticated Admin) */}
+        {isActualAdmin && (
+          <div className="relative">
+            <button
+              onClick={() => {
+                setRoleDropdownOpen(!roleDropdownOpen);
+                setLangDropdownOpen(false);
+                setNotifDropdownOpen(false);
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-xl text-zinc-700 glass-pill hover:bg-white/90 transition-colors"
+              title={t.switchRole}
             >
-              <div className="px-2.5 py-1.5 border-b border-zinc-100 mb-1">
-                <p className="text-xs font-medium text-zinc-900">{t.switchRole}</p>
-                <p className="text-[10px] text-zinc-400">{t.roleNote}</p>
-              </div>
-              <div className="space-y-0.5">
-                {roleOptions.map(opt => {
-                  const Icon = opt.icon;
-                  const isCurrent = role === opt.key;
-                  return (
-                    <button
-                      key={opt.key}
-                      onClick={() => {
-                        setRole(opt.key);
-                        setRoleDropdownOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-start transition-colors ${
-                        isCurrent
-                          ? 'bg-zinc-900 text-white font-medium'
-                          : 'hover:bg-zinc-100 text-zinc-700'
-                      }`}
-                    >
-                      <Icon className={`w-4 h-4 shrink-0 ${isCurrent ? 'text-white' : 'text-zinc-400'}`} />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium">{opt.label}</span>
-                          {isCurrent && <Check className="w-3 h-3" />}
+              <span className="text-zinc-400 text-[11px] hidden sm:inline">{language === 'fa' ? 'پیش‌نمایش:' : 'View:'}</span>
+              <span className="font-semibold text-zinc-900">{t[role]}</span>
+              <ChevronDown className="w-3 h-3 text-zinc-400" />
+            </button>
+
+            {roleDropdownOpen && (
+              <div
+                className="absolute end-0 mt-2 w-64 glass-panel rounded-2xl p-2 z-50 animate-in fade-in duration-100 bg-white/95 border border-white/90 shadow-xl"
+                onClick={e => e.stopPropagation()}
+              >
+                <div className="px-2.5 py-1.5 border-b border-zinc-100 mb-1">
+                  <p className="text-xs font-medium text-zinc-900">{t.switchRole}</p>
+                  <p className="text-[10px] text-zinc-400">{t.roleNote}</p>
+                </div>
+                <div className="space-y-0.5">
+                  {roleOptions.map(opt => {
+                    const Icon = opt.icon;
+                    const isCurrent = role === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        onClick={() => {
+                          setRole(opt.key);
+                          setRoleDropdownOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-start transition-colors ${
+                          isCurrent
+                            ? 'bg-zinc-900 text-white font-medium'
+                            : 'hover:bg-zinc-100 text-zinc-700'
+                        }`}
+                      >
+                        <Icon className={`w-4 h-4 shrink-0 ${isCurrent ? 'text-white' : 'text-zinc-400'}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium">{opt.label}</span>
+                            {isCurrent && <Check className="w-3 h-3" />}
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {/* Language Switcher */}
         <div className="relative">
@@ -344,21 +358,38 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar }) => {
         {/* User Profile Avatar */}
         <button
           onClick={() => setActiveTab('settings')}
-          className="flex items-center gap-2 p-1 rounded-lg hover:bg-zinc-100 transition-colors"
+          className="flex items-center gap-2 p-1 rounded-xl hover:bg-white/80 transition-colors"
           title={t.profile}
         >
-          <img
+          <Avatar
             src={currentUser.avatar}
             alt={currentUser.name}
-            className="w-7 h-7 rounded-md object-cover border border-zinc-200"
+            fallback={currentUser.nameFa?.[0] || currentUser.name?.[0] || 'U'}
+            size="sm"
+            className="border border-white shadow-2xs"
           />
-          <div className="hidden lg:block text-start leading-none">
-            <p className="text-xs font-medium text-zinc-900">
+          <div className="hidden lg:block text-start leading-tight">
+            <p className="text-xs font-semibold text-zinc-900">
               {language === 'fa' ? currentUser.nameFa : currentUser.name}
             </p>
+            <p className="text-[10px] text-zinc-500 font-mono">
+              {currentUser.nationalCode}
+            </p>
           </div>
+        </button>
+
+        {/* Logout / Switch Account Button */}
+        <button
+          id="header-logout-btn"
+          onClick={logout}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50/90 glass-pill border-rose-200/50 transition-colors"
+          title={t.logout}
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">{t.logout}</span>
         </button>
       </div>
     </header>
   );
-};
+});
+Header.displayName = 'Header';

@@ -1,18 +1,15 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Subject } from '../../types';
 import {
   Search,
   Plus,
   BookOpen,
-  Users,
-  Award,
   Eye,
   Edit,
   Trash2,
   LayoutGrid,
-  List,
-  GraduationCap
+  List
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
@@ -23,9 +20,11 @@ import { SubjectFormDialog } from '../subjects/SubjectFormDialog';
 import { SubjectDetailsModal } from '../subjects/SubjectDetailsModal';
 
 export const SubjectsView: React.FC = () => {
-  const { subjects, deleteSubject } = useApp();
+  const { role, subjects, deleteSubject } = useApp();
+  const isAdmin = role === 'admin';
 
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [departmentFilter, setDepartmentFilter] = useState<string>('all');
   const [gradeFilter, setGradeFilter] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -37,36 +36,43 @@ export const SubjectsView: React.FC = () => {
   const [subjectToDelete, setSubjectToDelete] = useState<Subject | null>(null);
 
   // Departments list for filter
-  const departments = Array.from(new Set(subjects.map(s => s.departmentFa)));
+  const departments = useMemo(
+    () => Array.from(new Set(subjects.map(s => s.departmentFa))),
+    [subjects]
+  );
 
   // Filter
-  const filtered = subjects.filter(s => {
-    const query = search.trim().toLowerCase();
-    const matchSearch =
-      !query ||
-      s.nameFa.toLowerCase().includes(query) ||
-      s.code.toLowerCase().includes(query) ||
-      s.teacherNameFa.toLowerCase().includes(query) ||
-      s.departmentFa.toLowerCase().includes(query);
+  const filtered = useMemo(() => {
+    const query = deferredSearch.trim().toLowerCase();
+    return subjects.filter(s => {
+      const matchSearch =
+        !query ||
+        s.nameFa.toLowerCase().includes(query) ||
+        s.code.toLowerCase().includes(query) ||
+        s.teacherNameFa.toLowerCase().includes(query) ||
+        s.departmentFa.toLowerCase().includes(query);
 
-    const matchDept = departmentFilter === 'all' || s.departmentFa === departmentFilter;
-    const matchGrade = gradeFilter === 'all' || String(s.grade) === gradeFilter;
+      const matchDept = departmentFilter === 'all' || s.departmentFa === departmentFilter;
+      const matchGrade = gradeFilter === 'all' || String(s.grade) === gradeFilter;
 
-    return matchSearch && matchDept && matchGrade;
-  });
+      return matchSearch && matchDept && matchGrade;
+    });
+  }, [subjects, deferredSearch, departmentFilter, gradeFilter]);
 
   const handleOpenAdd = () => {
+    if (!isAdmin) return;
     setSubjectToEdit(null);
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (sub: Subject) => {
+    if (!isAdmin) return;
     setSubjectToEdit(sub);
     setIsFormOpen(true);
   };
 
   const handleConfirmDelete = () => {
-    if (subjectToDelete) {
+    if (isAdmin && subjectToDelete) {
       deleteSubject(subjectToDelete.id);
       setSubjectToDelete(null);
     }
@@ -85,15 +91,17 @@ export const SubjectsView: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="default"
-          size="sm"
-          onClick={handleOpenAdd}
-          className="gap-2 shrink-0 self-start sm:self-center"
-        >
-          <Plus className="w-4 h-4" />
-          <span>تعریف درس / دوره جدید</span>
-        </Button>
+        {isAdmin && (
+          <Button
+            variant="default"
+            size="sm"
+            onClick={handleOpenAdd}
+            className="gap-2 shrink-0 self-start sm:self-center"
+          >
+            <Plus className="w-4 h-4" />
+            <span>تعریف درس / دوره جدید</span>
+          </Button>
+        )}
       </div>
 
       {/* 2. Search and Filter Toolbar */}
@@ -242,25 +250,29 @@ export const SubjectsView: React.FC = () => {
                     <span>جزئیات سرفصل</span>
                   </Button>
 
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleOpenEdit(sub)}
-                    className="h-8 px-2.5 text-zinc-600 hover:text-zinc-900"
-                    title="ویرایش درس"
-                  >
-                    <Edit className="w-3.5 h-3.5" />
-                  </Button>
+                  {isAdmin && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleOpenEdit(sub)}
+                        className="h-8 px-2.5 text-zinc-600 hover:text-zinc-900"
+                        title="ویرایش درس"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                      </Button>
 
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setSubjectToDelete(sub)}
-                    className="h-8 px-2.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
-                    title="حذف درس"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSubjectToDelete(sub)}
+                        className="h-8 px-2.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                        title="حذف درس"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -318,22 +330,26 @@ export const SubjectsView: React.FC = () => {
                         >
                           مشاهده
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleOpenEdit(sub)}
-                          className="h-8 px-2 text-zinc-600 hover:text-zinc-900"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setSubjectToDelete(sub)}
-                          className="h-8 px-2 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        {isAdmin && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleOpenEdit(sub)}
+                              className="h-8 px-2 text-zinc-600 hover:text-zinc-900"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setSubjectToDelete(sub)}
+                              className="h-8 px-2 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -344,12 +360,14 @@ export const SubjectsView: React.FC = () => {
         </div>
       )}
 
-      {/* 6. Form Dialog (Add / Edit) */}
-      <SubjectFormDialog
-        open={isFormOpen}
-        onOpenChange={setIsFormOpen}
-        subjectToEdit={subjectToEdit}
-      />
+      {/* 6. Form Dialog (Add / Edit - Admin only) */}
+      {isAdmin && (
+        <SubjectFormDialog
+          open={isFormOpen}
+          onOpenChange={setIsFormOpen}
+          subjectToEdit={subjectToEdit}
+        />
+      )}
 
       {/* 7. Large Details Modal */}
       <SubjectDetailsModal
@@ -359,17 +377,19 @@ export const SubjectsView: React.FC = () => {
         onEdit={s => handleOpenEdit(s)}
       />
 
-      {/* 8. Delete Confirmation Alert Dialog */}
-      <AlertDialog
-        open={!!subjectToDelete}
-        onOpenChange={open => !open && setSubjectToDelete(null)}
-        title="آیا از حذف این درس اطمینان دارید؟"
-        description={`با حذف «${subjectToDelete?.nameFa || ''}»، برنامه کلاسی و ضرایب مربوط به این درس از کارنامه‌ها لغو خواهد شد.`}
-        confirmLabel="تأیید و حذف درس"
-        cancelLabel="انصراف"
-        variant="destructive"
-        onConfirm={handleConfirmDelete}
-      />
+      {/* 8. Delete Confirmation Alert Dialog (Admin only) */}
+      {isAdmin && (
+        <AlertDialog
+          open={!!subjectToDelete}
+          onOpenChange={open => !open && setSubjectToDelete(null)}
+          title="آیا از حذف این درس اطمینان دارید؟"
+          description={`با حذف «${subjectToDelete?.nameFa || ''}»، برنامه کلاسی و ضرایب مربوط به این درس از کارنامه‌ها لغو خواهد شد.`}
+          confirmLabel="تأیید و حذف درس"
+          cancelLabel="انصراف"
+          variant="destructive"
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 };

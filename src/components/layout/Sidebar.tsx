@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   LayoutDashboard,
@@ -21,15 +21,13 @@ import {
   Settings,
   Sparkles,
   School,
-  ChevronRight,
-  ChevronLeft
+  LogOut
 } from 'lucide-react';
-import { Badge } from '../ui/badge';
 
 interface NavItem {
   id: string;
   label: string;
-  icon: any;
+  icon: React.ComponentType<{ className?: string }>;
   badge?: number;
   section?: string;
 }
@@ -39,15 +37,21 @@ interface SidebarProps {
   onCloseMobile?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
+const NOOP = () => {};
+
+export const Sidebar: React.FC<SidebarProps> = React.memo(({
   mobileOpen = false,
-  onCloseMobile = () => {}
+  onCloseMobile = NOOP
 }) => {
-  const { role, activeTab, setActiveTab, language, direction, notifications, t } = useApp();
+  const { role, activeTab, setActiveTab, language, direction, notifications, authenticatedUser, logout, t } = useApp();
 
-  const unreadNotifsCount = notifications.filter(n => !n.read).length;
+  const unreadNotifsCount = useMemo(
+    () => notifications.reduce((acc, n) => acc + (n.read ? 0 : 1), 0),
+    [notifications]
+  );
 
-  const adminNavItems: { section: string; items: NavItem[] }[] = [
+  const navGroups = useMemo<{ section: string; items: NavItem[] }[]>(() => {
+    const adminNavItems: { section: string; items: NavItem[] }[] = [
     {
       section: language === 'fa' ? 'پیشخوان' : 'General',
       items: [
@@ -176,14 +180,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   ];
 
-  const navGroups =
-    role === 'teacher'
+    return role === 'teacher'
       ? teacherNavItems
       : role === 'student'
       ? studentNavItems
       : role === 'parent'
       ? parentNavItems
       : adminNavItems;
+  }, [role, language, t, unreadNotifsCount]);
 
   const handleItemClick = (id: string) => {
     setActiveTab(id);
@@ -308,19 +312,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ))}
         </nav>
 
-        {/* Sidebar Footer: School Promotion Badge */}
+        {/* Sidebar Footer: Active User & Logout */}
         <div className="p-3 border-t border-white/60 shrink-0 space-y-2">
-          <div className="p-2.5 rounded-xl glass-pill text-center space-y-1">
-            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-zinc-800">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>{language === 'fa' ? 'پذیرش فعال ۱۴۰۴–۱۴۰۵' : 'Open Enrollment'}</span>
+          {authenticatedUser && (
+            <div className="p-2.5 rounded-xl glass-pill flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold text-zinc-900 truncate">
+                  {language === 'fa' ? authenticatedUser.nameFa : authenticatedUser.name}
+                </p>
+                <p className="text-[10px] text-zinc-500 font-mono">
+                  {authenticatedUser.nationalCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
+                title={t.logout}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <p className="text-[10px] text-zinc-500">
-              {language === 'fa' ? 'مجوز آموزش و پرورش شماره ۲۸۱۰۴' : 'Accredited Academic Campus'}
-            </p>
+          )}
+          <div className="p-2 rounded-xl glass-pill text-center">
+            <div className="flex items-center justify-center gap-1.5 text-[10px] font-semibold text-zinc-700">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{language === 'fa' ? 'پذیرش فعال ۱۴۰۴–۱۴۰۵' : 'Open Enrollment 2025–26'}</span>
+            </div>
           </div>
         </div>
       </aside>
     </>
   );
-};
+});
+
+Sidebar.displayName = 'Sidebar';

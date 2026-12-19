@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import { useApp } from '../../context/AppContext';
+import { sanitizeText } from '../../lib/security';
 import {
   Heart,
   Bookmark,
@@ -16,17 +17,10 @@ import {
   Calendar,
   Eye,
   CheckCircle2,
-  PhoneCall,
   Download,
-  MapPin,
-  Clock,
-  ArrowUpRight,
-  X,
-  MessageCircle
+  X
 } from 'lucide-react';
-import { Card } from '../ui/card';
 import { Button } from '../ui/button';
-import { Badge } from '../ui/badge';
 import { Dialog } from '../ui/dialog';
 
 export interface SchoolPin {
@@ -263,6 +257,7 @@ export const SchoolShowcasePinboard: React.FC = () => {
   const [pins, setPins] = useState<SchoolPin[]>(initialPins);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [activePinDetails, setActivePinDetails] = useState<SchoolPin | null>(null);
   const [likedPinIds, setLikedPinIds] = useState<Record<string, boolean>>({});
   const [savedPinIds, setSavedPinIds] = useState<Record<string, boolean>>({});
@@ -279,30 +274,35 @@ export const SchoolShowcasePinboard: React.FC = () => {
   });
   const [tourBooked, setTourBooked] = useState(false);
 
-  const categories = [
-    { id: 'all', labelFa: '✨ همه جلوه‌ها', labelEn: 'All Highlights', icon: Compass },
-    { id: 'labs', labelFa: '🔬 هوش مصنوعی و آزمایشگاه', labelEn: 'AI & Labs', icon: Cpu },
-    { id: 'honors', labelFa: '🏆 مدال‌ها و مفاخر', labelEn: 'Honors & Trophies', icon: Trophy },
-    { id: 'campus', labelFa: '🏛️ معماری و پردیس', labelEn: 'Campus Vibe', icon: Building2 },
-    { id: 'sports', labelFa: '⚽ ورزش و تندرستی', labelEn: 'Athletics & Sports', icon: Dumbbell },
-    { id: 'arts', labelFa: '🎨 هنر و رویدادها', labelEn: 'Arts & Culture', icon: Palette },
-    { id: 'startups', labelFa: '💡 استارتاپ و نوآوری', labelEn: 'Student Startups', icon: Sparkles },
-    { id: 'testimonials', labelFa: '💬 روایات اولیا', labelEn: 'Parent Voices', icon: Users2 }
-  ];
+  const categories = useMemo(
+    () => [
+      { id: 'all', labelFa: '✨ همه جلوه‌ها', labelEn: 'All Highlights', icon: Compass },
+      { id: 'labs', labelFa: '🔬 هوش مصنوعی و آزمایشگاه', labelEn: 'AI & Labs', icon: Cpu },
+      { id: 'honors', labelFa: '🏆 مدال‌ها و مفاخر', labelEn: 'Honors & Trophies', icon: Trophy },
+      { id: 'campus', labelFa: '🏛️ معماری و پردیس', labelEn: 'Campus Vibe', icon: Building2 },
+      { id: 'sports', labelFa: '⚽ ورزش و تندرستی', labelEn: 'Athletics & Sports', icon: Dumbbell },
+      { id: 'arts', labelFa: '🎨 هنر و رویدادها', labelEn: 'Arts & Culture', icon: Palette },
+      { id: 'startups', labelFa: '💡 استارتاپ و نوآوری', labelEn: 'Student Startups', icon: Sparkles },
+      { id: 'testimonials', labelFa: '💬 روایات اولیا', labelEn: 'Parent Voices', icon: Users2 }
+    ],
+    []
+  );
 
-  const filteredPins = pins.filter(pin => {
-    const matchesCategory = selectedCategory === 'all' || pin.category === selectedCategory;
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return matchesCategory;
+  const filteredPins = useMemo(() => {
+    const q = deferredSearchQuery.toLowerCase().trim();
+    return pins.filter(pin => {
+      const matchesCategory = selectedCategory === 'all' || pin.category === selectedCategory;
+      if (!matchesCategory) return false;
+      if (!q) return true;
 
-    const matchesSearch =
-      pin.titleFa.toLowerCase().includes(q) ||
-      pin.titleEn.toLowerCase().includes(q) ||
-      pin.descriptionFa.toLowerCase().includes(q) ||
-      pin.tags.some(t => t.toLowerCase().includes(q));
-
-    return matchesCategory && matchesSearch;
-  });
+      return (
+        pin.titleFa.toLowerCase().includes(q) ||
+        pin.titleEn.toLowerCase().includes(q) ||
+        pin.descriptionFa.toLowerCase().includes(q) ||
+        pin.tags.some(t => t.toLowerCase().includes(q))
+      );
+    });
+  }, [pins, selectedCategory, deferredSearchQuery]);
 
   const handleToggleLike = (pinId: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -336,7 +336,10 @@ export const SchoolShowcasePinboard: React.FC = () => {
 
   const handleBookTourSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tourForm.parentName || !tourForm.phone) {
+    const cleanParent = sanitizeText(tourForm.parentName, 80);
+    const cleanStudent = sanitizeText(tourForm.studentName, 80);
+    const cleanPhone = sanitizeText(tourForm.phone, 20);
+    if (!cleanParent || !cleanPhone) {
       showToast(
         language === 'fa' ? 'اطلاعات ناقص' : 'Incomplete form',
         language === 'fa' ? 'لطفاً نام ولی و شماره تماس را وارد نمایید.' : 'Please enter parent name and phone number.',
@@ -344,10 +347,16 @@ export const SchoolShowcasePinboard: React.FC = () => {
       );
       return;
     }
+    setTourForm(prev => ({
+      ...prev,
+      parentName: cleanParent,
+      studentName: cleanStudent,
+      phone: cleanPhone
+    }));
     setTourBooked(true);
     showToast(
       language === 'fa' ? 'تور حضوری با موفقیت ثبت شد 🎉' : 'Tour Scheduled Successfully 🎉',
-      language === 'fa' ? `هماهنگی ساعت بازدید با شما از طریق شماره ${tourForm.phone} انجام خواهد شد.` : 'Admissions team will call to confirm visit time.',
+      language === 'fa' ? `هماهنگی ساعت بازدید با شما از طریق شماره ${cleanPhone} انجام خواهد شد.` : 'Admissions team will call to confirm visit time.',
       'success'
     );
   };
@@ -509,6 +518,8 @@ export const SchoolShowcasePinboard: React.FC = () => {
                       : 'h-52 sm:h-56'
                   }`}
                   loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
                 />
 
                 {/* Dark Gradient Overlay for Readability on Hover */}
@@ -584,6 +595,9 @@ export const SchoolShowcasePinboard: React.FC = () => {
                     <img
                       src={pin.author.avatar}
                       alt={pin.author.nameFa}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
                       className="w-6 h-6 rounded-full object-cover border border-white shadow-2xs"
                     />
                     <div className="truncate">
@@ -631,6 +645,8 @@ export const SchoolShowcasePinboard: React.FC = () => {
                   <img
                     src={activePinDetails.imageUrl}
                     alt={activePinDetails.titleFa}
+                    decoding="async"
+                    referrerPolicy="no-referrer"
                     className="w-full h-80 sm:h-[420px] object-cover"
                   />
                 </div>
@@ -680,6 +696,9 @@ export const SchoolShowcasePinboard: React.FC = () => {
                       <img
                         src={activePinDetails.author.avatar}
                         alt={activePinDetails.author.nameFa}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
                         className="w-10 h-10 rounded-full object-cover border border-white shadow-xs"
                       />
                       <div>

@@ -1,13 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
-  CalendarDays,
-  Clock,
   Printer,
-  BookOpen,
   Plus,
-  Trash2,
-  AlertCircle
+  Trash2
 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -16,41 +12,99 @@ import { TimetableSlotDialog } from '../timetable/TimetableSlotDialog';
 import { PrintExportModal } from '../common/PrintExportModal';
 
 export const TimetableScheduleView: React.FC = () => {
-  const { timetable, classes, deleteTimetableSlot, language, t } = useApp();
+  const {
+    role,
+    timetable,
+    classes,
+    students,
+    currentTeacher,
+    currentStudent,
+    currentParent,
+    selectedParentChildId,
+    setSelectedParentChildId,
+    getTeacherClasses,
+    deleteTimetableSlot,
+    language,
+    t
+  } = useApp();
 
-  const [selectedClassId, setSelectedClassId] = useState('c-8a');
+  const isAdmin = role === 'admin';
+
+  const parentChildren = useMemo(() => {
+    if (role !== 'parent' || !currentParent) return [];
+    return students.filter(s => currentParent.childrenIds.includes(s.id));
+  }, [role, currentParent, students]);
+
+  const activeParentChild = useMemo(() => {
+    if (role !== 'parent') return undefined;
+    return parentChildren.find(c => c.id === selectedParentChildId) || parentChildren[0];
+  }, [role, parentChildren, selectedParentChildId]);
+
+  const allowedClasses = useMemo(() => {
+    if (role === 'teacher' && currentTeacher) {
+      return getTeacherClasses(currentTeacher.id);
+    }
+    if (role === 'student' && currentStudent) {
+      return classes.filter(c => c.id === currentStudent.classId);
+    }
+    if (role === 'parent' && activeParentChild) {
+      return classes.filter(c => c.id === activeParentChild.classId);
+    }
+    return classes;
+  }, [role, currentTeacher, getTeacherClasses, currentStudent, activeParentChild, classes]);
+
+  const [selectedClassId, setSelectedClassId] = useState(
+    allowedClasses[0]?.id || classes[0]?.id || 'c-8a'
+  );
   const [selectedDayMobile, setSelectedDayMobile] = useState('Saturday');
 
-  // Modals
+  // Modals (Admin only for slot editing)
   const [isSlotDialogOpen, setIsSlotDialogOpen] = useState(false);
   const [slotDay, setSlotDay] = useState('Saturday');
   const [slotPeriod, setSlotPeriod] = useState(1);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
-  const selectedClass = classes.find(c => c.id === selectedClassId) || classes[0];
+  const activeClassId = allowedClasses.some(c => c.id === selectedClassId)
+    ? selectedClassId
+    : allowedClasses[0]?.id || classes[0]?.id || '';
 
-  const daysOfWeek = [
-    { key: 'Saturday', label: t.sat },
-    { key: 'Sunday', label: t.sun },
-    { key: 'Monday', label: t.mon },
-    { key: 'Tuesday', label: t.tue },
-    { key: 'Wednesday', label: t.wed }
-  ];
+  const selectedClass = allowedClasses.find(c => c.id === activeClassId) || allowedClasses[0];
 
-  const periods = [
-    { period: 1, time: '08:00 - 09:30', labelFa: 'زنگ اول' },
-    { period: 2, time: '09:45 - 11:15', labelFa: 'زنگ دوم' },
-    { period: 3, time: '11:30 - 13:00', labelFa: 'زنگ سوم' },
-    { period: 4, time: '13:15 - 14:30', labelFa: 'زنگ چهارم' }
-  ];
+  const daysOfWeek = useMemo(
+    () => [
+      { key: 'Saturday', label: t.sat },
+      { key: 'Sunday', label: t.sun },
+      { key: 'Monday', label: t.mon },
+      { key: 'Tuesday', label: t.tue },
+      { key: 'Wednesday', label: t.wed }
+    ],
+    [t]
+  );
 
-  const classSlots = timetable.filter(s => s.classId === selectedClassId);
+  const periods = useMemo(
+    () => [
+      { period: 1, time: '08:00 - 09:30', labelFa: 'زنگ اول' },
+      { period: 2, time: '09:45 - 11:15', labelFa: 'زنگ دوم' },
+      { period: 3, time: '11:30 - 13:00', labelFa: 'زنگ سوم' },
+      { period: 4, time: '13:15 - 14:30', labelFa: 'زنگ چهارم' }
+    ],
+    []
+  );
 
-  const getSlot = (day: string, period: number) => {
-    return classSlots.find(s => s.day === day && s.period === period);
-  };
+  const slotMap = useMemo(() => {
+    const map = new Map<string, (typeof timetable)[number]>();
+    for (const slot of timetable) {
+      if (slot.classId === activeClassId) {
+        map.set(`${slot.day}:${slot.period}`, slot);
+      }
+    }
+    return map;
+  }, [timetable, activeClassId]);
+
+  const getSlot = (day: string, period: number) => slotMap.get(`${day}:${period}`);
 
   const handleOpenAddSlot = (dayKey?: string, periodNum?: number) => {
+    if (!isAdmin) return;
     if (dayKey) setSlotDay(dayKey);
     if (periodNum) setSlotPeriod(periodNum);
     setIsSlotDialogOpen(true);
@@ -66,33 +120,54 @@ export const TimetableScheduleView: React.FC = () => {
           </h2>
           <p className="text-xs text-zinc-500 mt-0.5">
             {language === 'fa'
-              ? 'تخصیص هوشمند برنامه هفتگی با سیستم پیشگیری از تداخل دبیر و فضا'
-              : 'Smart timetable scheduling with automated collision detection'}
+              ? isAdmin
+                ? 'تخصیص هوشمند برنامه هفتگی با سیستم پیشگیری از تداخل دبیر و فضا'
+                : 'مشاهده برنامه هفتگی ساعات کلاسی مصوب'
+              : isAdmin
+              ? 'Smart timetable scheduling with automated collision detection'
+              : 'View your approved weekly class timetable'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {role === 'parent' && parentChildren.length > 1 && (
+            <select
+              value={activeParentChild?.id || ''}
+              onChange={e => setSelectedParentChildId(e.target.value)}
+              className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-hidden font-medium"
+            >
+              {parentChildren.map(child => (
+                <option key={child.id} value={child.id}>
+                  {language === 'fa' ? child.nameFa : child.name}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
-            value={selectedClassId}
+            value={activeClassId}
             onChange={e => setSelectedClassId(e.target.value)}
-            className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-hidden font-medium"
+            disabled={allowedClasses.length <= 1}
+            className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-hidden font-medium disabled:opacity-75"
           >
-            {classes.map(c => (
+            {allowedClasses.map(c => (
               <option key={c.id} value={c.id}>
                 {language === 'fa' ? c.nameFa : c.name}
               </option>
             ))}
           </select>
 
-          <Button
-            variant="default"
-            size="sm"
-            onClick={() => handleOpenAddSlot()}
-            className="gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>تخصیص زنگ جدید</span>
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => handleOpenAddSlot()}
+              className="gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>تخصیص زنگ جدید</span>
+            </Button>
+          )}
 
           <Button
             variant="outline"
@@ -150,16 +225,18 @@ export const TimetableScheduleView: React.FC = () => {
                       <Badge variant="outline" className="text-[10px] font-mono">
                         {slot.room}
                       </Badge>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => deleteTimetableSlot(slot.id)}
-                        className="h-7 w-7 p-0 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
+                      {isAdmin && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => deleteTimetableSlot(slot.id)}
+                          className="h-7 w-7 p-0 text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                     </>
-                  ) : (
+                  ) : isAdmin ? (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -168,6 +245,8 @@ export const TimetableScheduleView: React.FC = () => {
                     >
                       + افزودن
                     </Button>
+                  ) : (
+                    <span className="text-[11px] text-zinc-400">زنگ آزاد</span>
                   )}
                 </div>
               </CardContent>
@@ -210,13 +289,15 @@ export const TimetableScheduleView: React.FC = () => {
                               <p className="font-bold text-xs text-zinc-900 leading-tight">
                                 {language === 'fa' ? slot.subjectNameFa : slot.subjectName}
                               </p>
-                              <button
-                                onClick={() => deleteTimetableSlot(slot.id)}
-                                className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-rose-600 transition-opacity"
-                                title="حذف این زنگ"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {isAdmin && (
+                                <button
+                                  onClick={() => deleteTimetableSlot(slot.id)}
+                                  className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-rose-600 transition-opacity"
+                                  title="حذف این زنگ"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                             <p className="text-[11px] text-zinc-500 mt-1">
                               {language === 'fa' ? slot.teacherNameFa : slot.teacherName}
@@ -226,7 +307,7 @@ export const TimetableScheduleView: React.FC = () => {
                             <span>اتاق {slot.room}</span>
                           </div>
                         </div>
-                      ) : (
+                      ) : isAdmin ? (
                         <button
                           type="button"
                           onClick={() => handleOpenAddSlot(d.key, p.period)}
@@ -234,6 +315,10 @@ export const TimetableScheduleView: React.FC = () => {
                         >
                           + ثبت درس
                         </button>
+                      ) : (
+                        <div className="w-full h-full rounded-xl border border-dashed border-zinc-100 bg-zinc-50/30 flex items-center justify-center text-zinc-300 text-[11px]">
+                          مطالعه آزاد
+                        </div>
                       )}
                     </td>
                   );
@@ -244,8 +329,8 @@ export const TimetableScheduleView: React.FC = () => {
         </table>
       </div>
 
-      {/* Timetable Slot Dialog with conflict detection */}
-      {selectedClass && (
+      {/* Timetable Slot Dialog with conflict detection (Admin only) */}
+      {isAdmin && selectedClass && (
         <TimetableSlotDialog
           open={isSlotDialogOpen}
           onOpenChange={setIsSlotDialogOpen}
@@ -259,7 +344,7 @@ export const TimetableScheduleView: React.FC = () => {
       <PrintExportModal
         open={isPrintModalOpen}
         onOpenChange={setIsPrintModalOpen}
-        defaultClassId={selectedClassId}
+        defaultClassId={activeClassId}
         defaultMode="timetable"
       />
     </div>

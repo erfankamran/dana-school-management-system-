@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   LayoutDashboard,
@@ -24,36 +24,43 @@ import {
   Sparkles
 } from 'lucide-react';
 
-export const MobileNav: React.FC = () => {
+export const MobileNav: React.FC = React.memo(() => {
   const { role, activeTab, setActiveTab, notifications, language, t } = useApp();
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const unreadCount = useMemo(
+    () => notifications.reduce((acc, n) => acc + (n.read ? 0 : 1), 0),
+    [notifications]
+  );
 
   const handleSelect = (tab: string) => {
     setActiveTab(tab);
     setMoreDrawerOpen(false);
   };
 
-  const moreItems = [
-    { id: 'showcase', label: language === 'fa' ? 'ویترین و پین‌ها' : 'School Showcase', icon: Sparkles, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'teachers', label: t.teachers, icon: Users2, roles: ['admin'] },
-    { id: 'parents', label: t.parents, icon: Users, roles: ['admin'] },
-    { id: 'students', label: t.students, icon: GraduationCap, roles: ['admin', 'teacher'] },
-    { id: 'classes', label: t.classes, icon: BookOpen, roles: ['admin', 'teacher', 'student'] },
-    { id: 'subjects', label: t.subjects, icon: Library, roles: ['admin'] },
-    { id: 'schedule', label: t.schedule, icon: CalendarDays, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'attendance', label: t.attendance, icon: UserCheck, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'grades', label: t.grades, icon: Award, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'assignments', label: t.assignments, icon: FileCheck2, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'exams', label: t.exams, icon: HelpCircle, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'materials', label: t.materials, icon: FileText, roles: ['admin', 'teacher', 'student'] },
-    { id: 'messages', label: t.messages, icon: MessageSquare, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'calendar', label: t.calendar, icon: Calendar, roles: ['admin', 'teacher', 'student', 'parent'] },
-    { id: 'finance', label: t.finance, icon: CreditCard, roles: ['admin', 'parent'] },
-    { id: 'reports', label: t.reports, icon: BarChart3, roles: ['admin'] },
-    { id: 'settings', label: t.settings, icon: Settings, roles: ['admin', 'teacher', 'student', 'parent'] }
-  ].filter(item => item.roles.includes(role));
+  const moreItems = useMemo(
+    () =>
+      [
+        { id: 'showcase', label: language === 'fa' ? 'ویترین و پین‌ها' : 'School Showcase', icon: Sparkles, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'teachers', label: t.teachers, icon: Users2, roles: ['admin'] },
+        { id: 'parents', label: t.parents, icon: Users, roles: ['admin'] },
+        { id: 'students', label: t.students, icon: GraduationCap, roles: ['admin', 'teacher'] },
+        { id: 'classes', label: t.classes, icon: BookOpen, roles: ['admin', 'teacher', 'student'] },
+        { id: 'subjects', label: t.subjects, icon: Library, roles: ['admin'] },
+        { id: 'schedule', label: t.schedule, icon: CalendarDays, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'attendance', label: t.attendance, icon: UserCheck, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'grades', label: t.grades, icon: Award, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'assignments', label: t.assignments, icon: FileCheck2, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'exams', label: t.exams, icon: HelpCircle, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'materials', label: t.materials, icon: FileText, roles: ['admin', 'teacher', 'student'] },
+        { id: 'messages', label: t.messages, icon: MessageSquare, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'calendar', label: t.calendar, icon: Calendar, roles: ['admin', 'teacher', 'student', 'parent'] },
+        { id: 'finance', label: t.finance, icon: CreditCard, roles: ['admin', 'parent'] },
+        { id: 'reports', label: t.reports, icon: BarChart3, roles: ['admin'] },
+        { id: 'settings', label: t.settings, icon: Settings, roles: ['admin', 'teacher', 'student', 'parent'] }
+      ].filter(item => item.roles.includes(role)),
+    [role, language, t]
+  );
 
   return (
     <>
@@ -180,4 +187,6 @@ export const MobileNav: React.FC = () => {
       )}
     </>
   );
-};
+});
+
+MobileNav.displayName = 'MobileNav';

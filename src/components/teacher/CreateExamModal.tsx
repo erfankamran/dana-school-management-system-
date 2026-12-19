@@ -11,7 +11,8 @@ import {
   BookOpen,
   CheckCircle2,
   Sparkles,
-  Info
+  Info,
+  FileText
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -26,9 +27,10 @@ interface CreateExamModalProps {
 
 interface DraftQuestion {
   questionFa: string;
-  type: 'multiple_choice' | 'true_false' | 'short_answer';
+  type: 'multiple_choice' | 'true_false' | 'short_answer' | 'essay';
   optionsFa: string[];
   correctAnswer: number | string;
+  sampleAnswerFa?: string;
   score: number;
 }
 
@@ -44,18 +46,26 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
     teachers,
     currentTeacherId,
     currentTeacher,
+    getTeacherClasses,
+    getTeacherSubjects,
     role,
     addExam,
     showToast
   } = useApp();
 
+  const isTeacherRole = role === 'teacher' && !!currentTeacher;
+  const teacherScopedClasses = isTeacherRole ? getTeacherClasses(currentTeacher.id) : [];
+  const teacherScopedSubjects = isTeacherRole ? getTeacherSubjects(currentTeacher.id) : [];
+  const availableClasses = teacherScopedClasses.length > 0 ? teacherScopedClasses : classes;
+  const availableSubjects = teacherScopedSubjects.length > 0 ? teacherScopedSubjects : subjects;
+
   // Basic Info Form State
   const [titleFa, setTitleFa] = useState('');
   const [selectedClassId, setSelectedClassId] = useState(
-    classes.length > 0 ? classes[0].id : ''
+    availableClasses.length > 0 ? availableClasses[0].id : ''
   );
   const [selectedSubjectId, setSelectedSubjectId] = useState(
-    subjects.length > 0 ? subjects[0].id : ''
+    availableSubjects.length > 0 ? availableSubjects[0].id : ''
   );
   const [date, setDate] = useState(() => {
     const d = new Date();
@@ -90,13 +100,13 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
   const effectiveTeacherId = role === 'teacher' ? currentTeacherId : 't-1';
   const effectiveTeacher = teachers.find(t => t.id === effectiveTeacherId) || currentTeacher || teachers[0];
 
-  const targetClass = classes.find(c => c.id === selectedClassId) || classes[0];
-  const targetSubject = subjects.find(s => s.id === selectedSubjectId) || subjects[0];
+  const targetClass = availableClasses.find(c => c.id === selectedClassId) || availableClasses[0] || classes[0];
+  const targetSubject = availableSubjects.find(s => s.id === selectedSubjectId) || availableSubjects[0] || subjects[0];
 
   const totalCalculatedScore = questions.reduce((acc, q) => acc + (Number(q.score) || 0), 0);
 
   // Question handlers
-  const handleAddQuestion = (type: 'multiple_choice' | 'true_false') => {
+  const handleAddQuestion = (type: 'multiple_choice' | 'true_false' | 'essay') => {
     if (type === 'multiple_choice') {
       setQuestions(prev => [
         ...prev,
@@ -108,7 +118,7 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
           score: 5
         }
       ]);
-    } else {
+    } else if (type === 'true_false') {
       setQuestions(prev => [
         ...prev,
         {
@@ -116,6 +126,18 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
           type: 'true_false',
           optionsFa: ['صحیح', 'غلط'],
           correctAnswer: 0,
+          score: 5
+        }
+      ]);
+    } else {
+      setQuestions(prev => [
+        ...prev,
+        {
+          questionFa: '',
+          type: 'essay',
+          optionsFa: [],
+          correctAnswer: '',
+          sampleAnswerFa: '',
           score: 5
         }
       ]);
@@ -153,7 +175,7 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
 
   // Quick preset loader (e.g. for fast testing/demonstration)
   const handleLoadSampleTemplate = () => {
-    setTitleFa('آزمون هماهنگ مستمر ریاضی و هندسه تحلیلی');
+    setTitleFa('آزمون ترکیبی (تستی و تشریحی) ریاضی و هندسه تحلیلی');
     setQuestions([
       {
         questionFa: 'ریشه‌های معادله درجه دوم ۲x² - ۸x = ۰ کدام است؟',
@@ -170,23 +192,17 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
         score: 5
       },
       {
-        questionFa: 'اگر مساحت دایره‌ای ۳۶π باشد، محیط آن چقدر است؟',
-        type: 'multiple_choice',
-        optionsFa: ['۶π', '۱۲π', '۱۸π', '۲۴π'],
-        correctAnswer: 1,
-        score: 5
-      },
-      {
-        questionFa: 'مجموع دو عدد فرد همواره عددی زوج است.',
-        type: 'true_false',
-        optionsFa: ['صحیح', 'غلط'],
-        correctAnswer: 0,
-        score: 5
+        questionFa: 'معادله خطی را بنویسید که از نقطه (۲, ۵) بگذرد و با خط y = ۳x - ۱ موازی باشد. مراحل حل را به طور کامل شرح دهید.',
+        type: 'essay',
+        optionsFa: [],
+        correctAnswer: '',
+        sampleAnswerFa: 'به دلیل موازی بودن، شیب خط برابر m=3 است. با جایگذاری نقطه (2,5) در رابطه y - 5 = 3(x - 2)، معادله y = 3x - 1 به دست می‌آید.',
+        score: 10
       }
     ]);
     showToast(
       language === 'fa' ? 'قالب نمونه بارگذاری شد' : 'Template Loaded',
-      language === 'fa' ? 'نمونه سوالات ریاضی با موفقیت اعمال گردید.' : 'Sample math questions added.',
+      language === 'fa' ? 'نمونه سوالات تستی و تشریحی ریاضی اعمال گردید.' : 'Sample mixed exam questions added.',
       'info'
     );
   };
@@ -219,9 +235,10 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
       question: q.questionFa,
       questionFa: q.questionFa,
       type: q.type,
-      options: q.optionsFa,
-      optionsFa: q.optionsFa,
+      options: q.type === 'essay' || q.type === 'short_answer' ? undefined : q.optionsFa,
+      optionsFa: q.type === 'essay' || q.type === 'short_answer' ? undefined : q.optionsFa,
       correctAnswer: q.correctAnswer,
+      sampleAnswerFa: q.sampleAnswerFa?.trim() || undefined,
       score: Number(q.score) || 1
     }));
 
@@ -272,8 +289,8 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
               </h3>
               <p className="text-[11px] text-zinc-500">
                 {language === 'fa'
-                  ? `دبیر محترم: ${effectiveTeacher.nameFa || effectiveTeacher.name} • ثبت سوالات تستی و صحیح/غلط با کلید خودکار`
-                  : `Instructor: ${effectiveTeacher.name} • Multiple choice & true/false with auto-scoring`}
+                  ? `دبیر محترم: ${effectiveTeacher.nameFa || effectiveTeacher.name} • ثبت سوالات تستی، صحیح/غلط و تشریحی`
+                  : `Instructor: ${effectiveTeacher.name} • Multiple choice, true/false & essay questions`}
               </p>
             </div>
           </div>
@@ -337,11 +354,11 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
                   {language === 'fa' ? 'کلاس هدف *' : 'Target Class *'}
                 </label>
                 <select
-                  value={selectedClassId}
+                  value={targetClass?.id || selectedClassId}
                   onChange={e => setSelectedClassId(e.target.value)}
                   className="w-full h-9 rounded-md border border-zinc-200 bg-white px-3 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                 >
-                  {classes.map(c => (
+                  {availableClasses.map(c => (
                     <option key={c.id} value={c.id}>
                       {language === 'fa' ? c.nameFa : c.name} (پایه {c.grade})
                     </option>
@@ -354,11 +371,11 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
                   {language === 'fa' ? 'درس / سرفصل *' : 'Subject *'}
                 </label>
                 <select
-                  value={selectedSubjectId}
+                  value={targetSubject?.id || selectedSubjectId}
                   onChange={e => setSelectedSubjectId(e.target.value)}
                   className="w-full h-9 rounded-md border border-zinc-200 bg-white px-3 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                 >
-                  {subjects.map(s => (
+                  {availableSubjects.map(s => (
                     <option key={s.id} value={s.id}>
                       {language === 'fa' ? s.nameFa : s.name}
                     </option>
@@ -438,12 +455,12 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
                 </h4>
                 <p className="text-[11px] text-zinc-400 mt-0.5">
                   {language === 'fa'
-                    ? 'گزینه صحیح را علامت بزنید تا در زمان آزمون دانش‌آموز به صورت خودکار تصحیح شود.'
-                    : 'Select the correct option radio for automatic grading.'}
+                    ? 'سوالات تستی به صورت خودکار تصحیح می‌شوند و سوالات تشریحی برای بررسی و نمره‌دهی شما ذخیره می‌گردند.'
+                    : 'Objective questions auto-grade; essay questions are saved for teacher review and grading.'}
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5 self-start sm:self-center">
+              <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
                 <Button
                   type="button"
                   variant="outline"
@@ -452,7 +469,7 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
                   className="h-7 text-xs gap-1"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>{language === 'fa' ? 'افزودن ۴گزینه‌ای' : '+ Multiple Choice'}</span>
+                  <span>{language === 'fa' ? '۴گزینه‌ای' : '+ Multiple Choice'}</span>
                 </Button>
                 <Button
                   type="button"
@@ -462,7 +479,17 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
                   className="h-7 text-xs gap-1"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>{language === 'fa' ? 'افزودن صحیح/غلط' : '+ True/False'}</span>
+                  <span>{language === 'fa' ? 'صحیح/غلط' : '+ True/False'}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleAddQuestion('essay')}
+                  className="h-7 text-xs gap-1 border-indigo-200 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100"
+                >
+                  <FileText className="w-3 h-3" />
+                  <span>{language === 'fa' ? 'افزودن سوال تشریحی' : '+ Essay'}</span>
                 </Button>
               </div>
             </div>
@@ -472,16 +499,37 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
               {questions.map((q, qIndex) => (
                 <div
                   key={qIndex}
-                  className="p-4 rounded-xl border border-zinc-200 bg-white shadow-2xs space-y-3 relative group"
+                  className={`p-4 rounded-xl border bg-white shadow-2xs space-y-3 relative group ${
+                    q.type === 'essay' || q.type === 'short_answer'
+                      ? 'border-indigo-200/90'
+                      : 'border-zinc-200'
+                  }`}
                 >
                   {/* Question Header & Score */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-zinc-900 text-white text-xs font-mono font-bold flex items-center justify-center">
+                      <span
+                        className={`w-6 h-6 rounded-full text-white text-xs font-mono font-bold flex items-center justify-center ${
+                          q.type === 'essay' || q.type === 'short_answer'
+                            ? 'bg-indigo-600'
+                            : 'bg-zinc-900'
+                        }`}
+                      >
                         {qIndex + 1}
                       </span>
-                      <Badge variant="outline" className="text-[10px]">
-                        {q.type === 'multiple_choice' ? 'چهارگزینه‌ای' : 'صحیح / غلط'}
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] ${
+                          q.type === 'essay' || q.type === 'short_answer'
+                            ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                            : ''
+                        }`}
+                      >
+                        {q.type === 'multiple_choice'
+                          ? 'چهارگزینه‌ای'
+                          : q.type === 'true_false'
+                          ? 'صحیح / غلط'
+                          : 'تشریحی (نمره‌دهی توسط دبیر)'}
                       </Badge>
                     </div>
 
@@ -529,56 +577,89 @@ export const CreateExamModal: React.FC<CreateExamModalProps> = ({
                     />
                   </div>
 
-                  {/* Options & Key Selection */}
-                  <div className="space-y-1.5 pt-1">
-                    <span className="text-[11px] font-medium text-zinc-500 block">
-                      {language === 'fa'
-                        ? 'گزینه‌ها (برای تعیین پاسخ صحیح روی دایره کنار آن کلیک کنید):'
-                        : 'Options (click radio to set as correct answer):'}
-                    </span>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {q.optionsFa.map((opt, optIndex) => {
-                        const isCorrect = q.correctAnswer === optIndex;
-                        return (
-                          <div
-                            key={optIndex}
-                            className={`flex items-center gap-2 p-2 rounded-lg border transition-all ${
-                              isCorrect
-                                ? 'border-emerald-500 bg-emerald-50/50'
-                                : 'border-zinc-200 bg-zinc-50/60'
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name={`correct-key-${qIndex}`}
-                              checked={isCorrect}
-                              onChange={() =>
-                                handleUpdateQuestion(qIndex, 'correctAnswer', optIndex)
-                              }
-                              className="accent-emerald-600 w-4 h-4 cursor-pointer"
-                              title="تعیین به عنوان پاسخ صحیح"
-                            />
-                            <input
-                              type="text"
-                              value={opt}
-                              onChange={e =>
-                                handleUpdateOption(qIndex, optIndex, e.target.value)
-                              }
-                              className="flex-1 bg-transparent text-xs text-zinc-800 focus:outline-none border-b border-transparent focus:border-zinc-300"
-                              placeholder={`گزینه ${optIndex + 1}`}
-                              required
-                            />
-                            {isCorrect && (
-                              <Badge variant="success" className="text-[9px] py-0 px-1.5 shrink-0">
-                                کلید آزمون
-                              </Badge>
-                            )}
-                          </div>
-                        );
-                      })}
+                  {/* Options & Key Selection OR Essay Rubric */}
+                  {q.type === 'essay' || q.type === 'short_answer' ? (
+                    <div className="space-y-2 pt-1">
+                      <div className="p-2.5 rounded-lg bg-indigo-50/50 border border-indigo-100 text-[11px] text-indigo-900 flex items-center gap-2">
+                        <FileText className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span>
+                          {language === 'fa'
+                            ? 'این سوال به صورت تشریحی در آزمون نمایش داده می‌شود و دانش‌آموز پاسخ خود را تایپ خواهد کرد.'
+                            : 'Students will receive a multi-line text area to write their descriptive answer.'}
+                        </span>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 mb-1">
+                          {language === 'fa'
+                            ? 'پاسخ نمونه / راهنمای تصحیح برای دبیر (اختیاری):'
+                            : 'Sample Answer / Grading Rubric (Optional):'}
+                        </label>
+                        <Textarea
+                          value={q.sampleAnswerFa || ''}
+                          onChange={e =>
+                            handleUpdateQuestion(qIndex, 'sampleAnswerFa', e.target.value)
+                          }
+                          rows={2}
+                          placeholder={
+                            language === 'fa'
+                              ? 'نکات کلیدی یا مراحل حل مورد انتظار برای تصحیح سریع‌تر...'
+                              : 'Key points or expected solution steps...'
+                          }
+                          className="text-xs"
+                        />
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-1.5 pt-1">
+                      <span className="text-[11px] font-medium text-zinc-500 block">
+                        {language === 'fa'
+                          ? 'گزینه‌ها (برای تعیین پاسخ صحیح روی دایره کنار آن کلیک کنید):'
+                          : 'Options (click radio to set as correct answer):'}
+                      </span>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {q.optionsFa.map((opt, optIndex) => {
+                          const isCorrect = q.correctAnswer === optIndex;
+                          return (
+                            <div
+                              key={optIndex}
+                              className={`flex items-center gap-2 p-2 rounded-lg border transition-all ${
+                                isCorrect
+                                  ? 'border-emerald-500 bg-emerald-50/50'
+                                  : 'border-zinc-200 bg-zinc-50/60'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`correct-key-${qIndex}`}
+                                checked={isCorrect}
+                                onChange={() =>
+                                  handleUpdateQuestion(qIndex, 'correctAnswer', optIndex)
+                                }
+                                className="accent-emerald-600 w-4 h-4 cursor-pointer"
+                                title="تعیین به عنوان پاسخ صحیح"
+                              />
+                              <input
+                                type="text"
+                                value={opt}
+                                onChange={e =>
+                                  handleUpdateOption(qIndex, optIndex, e.target.value)
+                                }
+                                className="flex-1 bg-transparent text-xs text-zinc-800 focus:outline-none border-b border-transparent focus:border-zinc-300"
+                                placeholder={`گزینه ${optIndex + 1}`}
+                                required
+                              />
+                              {isCorrect && (
+                                <Badge variant="success" className="text-[9px] py-0 px-1.5 shrink-0">
+                                  کلید آزمون
+                                </Badge>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

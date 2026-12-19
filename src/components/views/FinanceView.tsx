@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Invoice } from '../../types';
 import {
@@ -26,25 +26,47 @@ import {
 } from '../ui/table';
 
 export const FinanceView: React.FC = () => {
-  const { invoices, payInvoice, language, t } = useApp();
+  const { role, currentParent, invoices, payInvoice, language, t } = useApp();
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [selectedStatus, setSelectedStatus] = useState('all');
 
   // Receipt Modal
   const [activeReceiptInvoice, setActiveReceiptInvoice] = useState<Invoice | null>(null);
 
-  const filtered = invoices.filter(inv => {
-    const matchesSearch =
-      inv.studentName.toLowerCase().includes(search.toLowerCase()) ||
-      inv.studentNameFa.includes(search) ||
-      inv.descriptionFa.includes(search);
-    const matchesStatus = selectedStatus === 'all' || inv.status === selectedStatus;
-    return matchesSearch && matchesStatus;
-  });
+  const scopedInvoices = useMemo(() => {
+    if (role === 'admin') return invoices;
+    if (role === 'parent' && currentParent) {
+      const childSet = new Set(currentParent.childrenIds || []);
+      return invoices.filter(
+        inv => inv.parentId === currentParent.id || childSet.has(inv.studentId)
+      );
+    }
+    return [];
+  }, [role, currentParent, invoices]);
 
-  const totalBilled = invoices.reduce((acc, i) => acc + i.amount, 0);
-  const totalCollected = invoices.reduce((acc, i) => acc + i.paidAmount, 0);
-  const totalPending = totalBilled - totalCollected;
+  const filtered = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return scopedInvoices.filter(inv => {
+      const matchesSearch =
+        !q ||
+        inv.studentName.toLowerCase().includes(q) ||
+        inv.studentNameFa.includes(q) ||
+        inv.descriptionFa.includes(q);
+      const matchesStatus = selectedStatus === 'all' || inv.status === selectedStatus;
+      return matchesSearch && matchesStatus;
+    });
+  }, [scopedInvoices, deferredSearch, selectedStatus]);
+
+  const { totalBilled, totalCollected, totalPending } = useMemo(() => {
+    const billed = scopedInvoices.reduce((acc, i) => acc + i.amount, 0);
+    const collected = scopedInvoices.reduce((acc, i) => acc + i.paidAmount, 0);
+    return {
+      totalBilled: billed,
+      totalCollected: collected,
+      totalPending: billed - collected
+    };
+  }, [scopedInvoices]);
 
   const formatToman = (num: number) => {
     return (num / 1000000).toLocaleString() + ' ' + (language === 'fa' ? 'میلیون تومان' : 'M Tomans');
@@ -91,7 +113,7 @@ export const FinanceView: React.FC = () => {
                 {formatToman(totalCollected)}
               </h3>
               <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
-                {Math.round((totalCollected / totalBilled) * 100)}٪ تحقق بودجه
+                {totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0}٪ تحقق پرداخت
               </p>
             </div>
             <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-lg">

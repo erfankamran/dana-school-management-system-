@@ -1,19 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import { useApp } from '../../context/AppContext';
 import { GradeItem } from '../../types';
 import {
-  Award,
   Search,
   Plus,
   Printer,
-  FileText,
-  User,
-  BookOpen,
   X,
   Lock,
-  Zap,
-  TrendingUp,
-  Download
+  Zap
 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -34,9 +28,14 @@ import { PrintExportModal } from '../common/PrintExportModal';
 export const GradesReportCardsView: React.FC = () => {
   const {
     role,
+    authenticatedUser,
     currentTeacherId,
     setCurrentTeacherId,
     currentTeacher,
+    currentStudent,
+    currentParent,
+    selectedParentChildId,
+    setSelectedParentChildId,
     getTeacherClasses,
     getTeacherSubjects,
     teachers,
@@ -50,8 +49,43 @@ export const GradesReportCardsView: React.FC = () => {
   } = useApp();
 
   const isTeacherRole = role === 'teacher' && !!currentTeacher;
-  const allowedClasses = isTeacherRole ? getTeacherClasses(currentTeacher.id) : classes;
-  const allowedSubjects = isTeacherRole ? getTeacherSubjects(currentTeacher.id) : subjects;
+  const isStudentRole = role === 'student';
+  const isParentRole = role === 'parent';
+
+  const parentChildren = useMemo(() => {
+    if (!isParentRole || !currentParent) return [];
+    return students.filter(s => currentParent.childrenIds.includes(s.id));
+  }, [isParentRole, currentParent, students]);
+
+  const activeParentChild = useMemo(() => {
+    if (!isParentRole) return undefined;
+    return parentChildren.find(c => c.id === selectedParentChildId) || parentChildren[0];
+  }, [isParentRole, parentChildren, selectedParentChildId]);
+
+  const scopedStudentId = isStudentRole
+    ? currentStudent?.id
+    : isParentRole
+    ? activeParentChild?.id
+    : undefined;
+
+  const scopedStudentClassId = isStudentRole
+    ? currentStudent?.classId
+    : isParentRole
+    ? activeParentChild?.classId
+    : undefined;
+
+  const allowedClasses = useMemo(() => {
+    if (isTeacherRole && currentTeacher) return getTeacherClasses(currentTeacher.id);
+    if ((isStudentRole || isParentRole) && scopedStudentClassId) {
+      return classes.filter(c => c.id === scopedStudentClassId);
+    }
+    return classes;
+  }, [isTeacherRole, currentTeacher, getTeacherClasses, isStudentRole, isParentRole, scopedStudentClassId, classes]);
+
+  const allowedSubjects = useMemo(
+    () => (isTeacherRole && currentTeacher ? getTeacherSubjects(currentTeacher.id) : subjects),
+    [isTeacherRole, currentTeacher, getTeacherSubjects, subjects]
+  );
 
   const [selectedClassId, setSelectedClassId] = useState(
     allowedClasses[0]?.id || classes[0]?.id || 'c-8a'
@@ -60,6 +94,7 @@ export const GradesReportCardsView: React.FC = () => {
     isTeacherRole ? (allowedSubjects[0]?.id || 'all') : 'all'
   );
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
 
   // Modals
   const [isQuickGradingOpen, setIsQuickGradingOpen] = useState(false);
@@ -77,30 +112,65 @@ export const GradesReportCardsView: React.FC = () => {
     ? selectedClassId
     : allowedClasses[0]?.id || classes[0]?.id || '';
 
-  const classStudents = students.filter(s => s.classId === activeClassId);
+  const studentsById = useMemo(
+    () => new Map(students.map(s => [s.id, s])),
+    [students]
+  );
 
-  const filteredGrades = grades.filter(g => {
-    const student = students.find(s => s.id === g.studentId);
-    const matchesClass = student?.classId === activeClassId;
-    
-    // Teacher permission filter: teachers can only see grades for their own subjects
-    const matchesSubject = isTeacherRole
-      ? (selectedSubjectId === 'all'
-          ? allowedSubjects.some(s => s.id === g.subjectId)
-          : g.subjectId === selectedSubjectId)
-      : (selectedSubjectId === 'all' || g.subjectId === selectedSubjectId);
+  const allowedSubjectIdSet = useMemo(
+    () => new Set(allowedSubjects.map(s => s.id)),
+    [allowedSubjects]
+  );
 
-    const matchesSearch =
-      g.studentName.toLowerCase().includes(search.toLowerCase()) ||
-      g.studentNameFa.includes(search) ||
-      g.subjectNameFa.includes(search);
+  const classStudents = useMemo(
+    () => students.filter(s => s.classId === activeClassId),
+    [students, activeClassId]
+  );
 
-    return matchesClass && matchesSubject && matchesSearch;
-  });
+  const filteredGrades = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return grades.filter(g => {
+      if (isStudentRole || isParentRole) {
+        if (!scopedStudentId || g.studentId !== scopedStudentId) return false;
+      } else {
+        const student = studentsById.get(g.studentId);
+        if (student?.classId !== activeClassId) return false;
+      }
+
+      // Teacher permission filter: teachers can only see grades for their own subjects
+      const matchesSubject = isTeacherRole
+        ? (selectedSubjectId === 'all'
+            ? allowedSubjectIdSet.has(g.subjectId)
+            : g.subjectId === selectedSubjectId)
+        : (selectedSubjectId === 'all' || g.subjectId === selectedSubjectId);
+
+      if (!matchesSubject) return false;
+      if (!q) return true;
+
+      return (
+        g.studentName.toLowerCase().includes(q) ||
+        g.studentNameFa.toLowerCase().includes(q) ||
+        g.subjectNameFa.toLowerCase().includes(q) ||
+        g.subjectName.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    grades,
+    deferredSearch,
+    isStudentRole,
+    isParentRole,
+    scopedStudentId,
+    studentsById,
+    activeClassId,
+    isTeacherRole,
+    selectedSubjectId,
+    allowedSubjectIdSet
+  ]);
 
   const handleSaveGrade = (e: React.FormEvent) => {
     e.preventDefault();
-    const st = students.find(s => s.id === targetStudentId);
+    if (role !== 'admin' && role !== 'teacher') return;
+    const st = studentsById.get(targetStudentId);
     const sub = subjects.find(s => s.id === gradeSubjectId);
     if (!st || !sub) return;
 
@@ -123,7 +193,7 @@ export const GradesReportCardsView: React.FC = () => {
       classId: st.classId,
       teacherId: currentTeacher?.id || 't-1',
       teacherName: currentTeacher?.name || 'Teacher',
-      score: gradeScore,
+      score: Math.min(20, Math.max(0, gradeScore)),
       maxScore: 20,
       type: gradeTypeMap[gradeExamType] || 'midterm',
       date: new Date().toISOString().split('T')[0],
@@ -158,20 +228,22 @@ export const GradesReportCardsView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-center">
-            <span className="text-[11px] text-zinc-500">تغییر حساب دبیر:</span>
-            <select
-              value={currentTeacherId}
-              onChange={e => setCurrentTeacherId(e.target.value)}
-              className="h-8 px-2 rounded-lg border border-amber-300 bg-white text-xs text-zinc-800 font-medium"
-            >
-              {teachers.map(t => (
-                <option key={t.id} value={t.id}>
-                  {t.nameFa} ({t.specialtyFa || t.specialty})
-                </option>
-              ))}
-            </select>
-          </div>
+          {authenticatedUser?.role === 'admin' && (
+            <div className="flex items-center gap-2 self-end sm:self-center">
+              <span className="text-[11px] text-zinc-500">تغییر حساب دبیر:</span>
+              <select
+                value={currentTeacherId}
+                onChange={e => setCurrentTeacherId(e.target.value)}
+                className="h-8 px-2 rounded-lg border border-amber-300 bg-white text-xs text-zinc-800 font-medium"
+              >
+                {teachers.map(t => (
+                  <option key={t.id} value={t.id}>
+                    {t.nameFa} ({t.specialtyFa || t.specialty})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
 
@@ -238,18 +310,35 @@ export const GradesReportCardsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Class Filter */}
-          <select
-            value={activeClassId}
-            onChange={e => setSelectedClassId(e.target.value)}
-            className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-hidden"
-          >
-            {allowedClasses.map(c => (
-              <option key={c.id} value={c.id}>
-                {language === 'fa' ? c.nameFa : c.name}
-              </option>
-            ))}
-          </select>
+          {/* Parent Child Selector */}
+          {isParentRole && parentChildren.length > 0 && (
+            <select
+              value={activeParentChild?.id || ''}
+              onChange={e => setSelectedParentChildId(e.target.value)}
+              className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-hidden font-medium"
+            >
+              {parentChildren.map(child => (
+                <option key={child.id} value={child.id}>
+                  {language === 'fa' ? child.nameFa : child.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Class Filter (Admin & Teacher only) */}
+          {!isStudentRole && !isParentRole && (
+            <select
+              value={activeClassId}
+              onChange={e => setSelectedClassId(e.target.value)}
+              className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-hidden"
+            >
+              {allowedClasses.map(c => (
+                <option key={c.id} value={c.id}>
+                  {language === 'fa' ? c.nameFa : c.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           {/* Subject Filter */}
           <select
@@ -459,19 +548,22 @@ export const GradesReportCardsView: React.FC = () => {
         </div>
       )}
 
-      {/* Quick Grading Modal */}
-      <QuickGradingModal
-        open={isQuickGradingOpen}
-        onOpenChange={setIsQuickGradingOpen}
-        defaultClassId={activeClassId}
-        defaultSubjectId={selectedSubjectId !== 'all' ? selectedSubjectId : undefined}
-      />
+      {/* Quick Grading Modal (Admin/Teacher only) */}
+      {(role === 'admin' || role === 'teacher') && (
+        <QuickGradingModal
+          open={isQuickGradingOpen}
+          onOpenChange={setIsQuickGradingOpen}
+          defaultClassId={activeClassId}
+          defaultSubjectId={selectedSubjectId !== 'all' ? selectedSubjectId : undefined}
+        />
+      )}
 
       {/* Print / Export Modal */}
       <PrintExportModal
         open={isPrintModalOpen}
         onOpenChange={setIsPrintModalOpen}
         defaultClassId={activeClassId}
+        defaultStudentId={scopedStudentId}
         defaultMode="reportCard"
       />
     </div>

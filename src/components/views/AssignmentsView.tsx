@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Assignment } from '../../types';
 import {
@@ -24,6 +24,14 @@ import { Textarea } from '../ui/textarea';
 export const AssignmentsView: React.FC = () => {
   const {
     role,
+    currentTeacher,
+    currentStudent,
+    currentParent,
+    selectedParentChildId,
+    setSelectedParentChildId,
+    students,
+    getTeacherClasses,
+    getTeacherSubjects,
     assignments,
     classes,
     subjects,
@@ -31,60 +39,132 @@ export const AssignmentsView: React.FC = () => {
     submitAssignment,
     gradeAssignment,
     language,
-    t,
-    showToast
+    t
   } = useApp();
 
+  const isTeacherRole = role === 'teacher' && !!currentTeacher;
+  const isStudentRole = role === 'student';
+  const isParentRole = role === 'parent';
+  const canManageAssignments = role === 'teacher' || role === 'admin';
+
+  const parentChildren = useMemo(() => {
+    if (!isParentRole || !currentParent) return [];
+    return students.filter(s => currentParent.childrenIds.includes(s.id));
+  }, [isParentRole, currentParent, students]);
+
+  const activeParentChild = useMemo(() => {
+    if (!isParentRole) return undefined;
+    return parentChildren.find(c => c.id === selectedParentChildId) || parentChildren[0];
+  }, [isParentRole, parentChildren, selectedParentChildId]);
+
+  const allowedSubjects = useMemo(
+    () => (isTeacherRole && currentTeacher ? getTeacherSubjects(currentTeacher.id) : subjects),
+    [isTeacherRole, currentTeacher, getTeacherSubjects, subjects]
+  );
+
+  const allowedClasses = useMemo(
+    () => (isTeacherRole && currentTeacher ? getTeacherClasses(currentTeacher.id) : classes),
+    [isTeacherRole, currentTeacher, getTeacherClasses, classes]
+  );
+
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState('all');
 
   // Create Assignment Modal (Teachers/Admin)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newTitleFa, setNewTitleFa] = useState('');
   const [newTitleEn, setNewTitleEn] = useState('');
-  const [newSubjectId, setNewSubjectId] = useState('sub-math');
-  const [newClassId, setNewClassId] = useState('c-8a');
+  const [newSubjectId, setNewSubjectId] = useState(allowedSubjects[0]?.id || 'sub-math');
+  const [newClassId, setNewClassId] = useState(allowedClasses[0]?.id || 'c-8a');
   const [newDueDate, setNewDueDate] = useState('2026-09-20');
   const [newDescFa, setNewDescFa] = useState('');
 
-  // Submit Assignment Modal (Students)
+  // Submit Assignment Modal (Students only)
   const [submittingAssignment, setSubmittingAssignment] = useState<Assignment | null>(null);
   const [studentSubmissionText, setStudentSubmissionText] = useState('');
 
-  // Grading Modal (Teachers)
+  // Grading Modal (Teachers/Admin)
   const [gradingAssignment, setGradingAssignment] = useState<Assignment | null>(null);
   const [gradeScore, setGradeScore] = useState<number>(19);
   const [gradeFeedback, setGradeFeedback] = useState<string>('پاسخ‌ها بسیار دقیق و منظم بود. احسنت.');
 
-  const filteredAssignments = assignments.filter(a => {
-    const matchesSearch =
-      a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.titleFa.includes(searchQuery) ||
-      a.subjectName.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesSubject =
-      selectedSubjectFilter === 'all' || a.subjectId === selectedSubjectFilter;
-    return matchesSearch && matchesSubject;
-  });
+  const scopedAssignments = useMemo(() => {
+    if (isStudentRole) {
+      return currentStudent?.classId
+        ? assignments.filter(a => a.classId === currentStudent.classId)
+        : [];
+    }
+    if (isParentRole) {
+      return activeParentChild?.classId
+        ? assignments.filter(a => a.classId === activeParentChild.classId)
+        : [];
+    }
+    if (isTeacherRole && currentTeacher) {
+      const allowedClassIdSet = new Set(allowedClasses.map(c => c.id));
+      const allowedSubjectIdSet = new Set(allowedSubjects.map(s => s.id));
+      return assignments.filter(
+        a =>
+          a.teacherId === currentTeacher.id ||
+          allowedClassIdSet.has(a.classId) ||
+          allowedSubjectIdSet.has(a.subjectId)
+      );
+    }
+    return assignments;
+  }, [
+    assignments,
+    isStudentRole,
+    currentStudent?.classId,
+    isParentRole,
+    activeParentChild?.classId,
+    isTeacherRole,
+    currentTeacher,
+    allowedClasses,
+    allowedSubjects
+  ]);
+
+  const filteredAssignments = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return scopedAssignments.filter(a => {
+      const matchesSearch =
+        !q ||
+        a.title.toLowerCase().includes(q) ||
+        a.titleFa.toLowerCase().includes(q) ||
+        a.subjectName.toLowerCase().includes(q) ||
+        a.subjectNameFa.toLowerCase().includes(q);
+      const matchesSubject =
+        selectedSubjectFilter === 'all' || a.subjectId === selectedSubjectFilter;
+      return matchesSearch && matchesSubject;
+    });
+  }, [scopedAssignments, deferredSearch, selectedSubjectFilter]);
+
+  const effectiveNewSubjectId = allowedSubjects.some(s => s.id === newSubjectId)
+    ? newSubjectId
+    : allowedSubjects[0]?.id || subjects[0]?.id || 'sub-math';
+
+  const effectiveNewClassId = allowedClasses.some(c => c.id === newClassId)
+    ? newClassId
+    : allowedClasses[0]?.id || classes[0]?.id || 'c-8a';
 
   const handleCreateAssignment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitleFa) return;
+    if (!canManageAssignments || !newTitleFa) return;
 
-    const sub = subjects.find(s => s.id === newSubjectId);
-    const cls = classes.find(c => c.id === newClassId);
+    const sub = allowedSubjects.find(s => s.id === effectiveNewSubjectId) || subjects[0];
+    const cls = allowedClasses.find(c => c.id === effectiveNewClassId) || classes[0];
 
     addAssignment({
       title: newTitleEn || newTitleFa,
       titleFa: newTitleFa,
-      subjectId: newSubjectId,
+      subjectId: sub?.id || effectiveNewSubjectId,
       subjectName: sub?.name || 'Mathematics',
       subjectNameFa: sub?.nameFa || 'ریاضیات',
-      classId: newClassId,
+      classId: cls?.id || effectiveNewClassId,
       className: cls?.name || 'Class 801',
       classNameFa: cls?.nameFa || 'کلاس ۸۰۱ (الف)',
-      teacherId: 't-1',
-      teacherName: 'Dr. Alireza Tehrani',
-      teacherNameFa: 'دکتر علیرضا تهرانی',
+      teacherId: currentTeacher?.id || 't-1',
+      teacherName: currentTeacher?.name || 'Dr. Alireza Tehrani',
+      teacherNameFa: currentTeacher?.nameFa || 'دکتر علیرضا تهرانی',
       dueDate: newDueDate,
       description: newDescFa,
       descriptionFa: newDescFa,
@@ -101,7 +181,7 @@ export const AssignmentsView: React.FC = () => {
 
   const handleStudentSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!submittingAssignment) return;
+    if (!isStudentRole || !submittingAssignment) return;
     submitAssignment(submittingAssignment.id, studentSubmissionText);
     setSubmittingAssignment(null);
     setStudentSubmissionText('');
@@ -109,10 +189,12 @@ export const AssignmentsView: React.FC = () => {
 
   const handleGradeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gradingAssignment) return;
+    if (!canManageAssignments || !gradingAssignment) return;
     gradeAssignment(gradingAssignment.id, gradeScore, gradeFeedback);
     setGradingAssignment(null);
   };
+
+  const filterSubjectsList = isTeacherRole ? allowedSubjects : subjects;
 
   return (
     <div id="assignments-view" className="space-y-5">
@@ -136,14 +218,14 @@ export const AssignmentsView: React.FC = () => {
             className="h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-700 focus:outline-none focus:ring-1 focus:ring-zinc-950"
           >
             <option value="all">{language === 'fa' ? 'همه دروس' : 'All Subjects'}</option>
-            {subjects.map(s => (
+            {filterSubjectsList.map(s => (
               <option key={s.id} value={s.id}>
                 {language === 'fa' ? s.nameFa : s.name}
               </option>
             ))}
           </select>
 
-          {(role === 'teacher' || role === 'admin') && (
+          {canManageAssignments && (
             <Button
               size="sm"
               onClick={() => setIsCreateModalOpen(true)}
@@ -155,6 +237,28 @@ export const AssignmentsView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Parent Child Selector */}
+      {isParentRole && parentChildren.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 bg-zinc-50/70 p-2.5 rounded-xl border border-zinc-200/70 text-xs">
+          <span className="text-zinc-500 font-medium">
+            {language === 'fa' ? 'تکالیف فرزند:' : 'Child Assignments:'}
+          </span>
+          {parentChildren.map(child => (
+            <button
+              key={child.id}
+              onClick={() => setSelectedParentChildId(child.id)}
+              className={`px-3 py-1 rounded-lg transition-colors font-medium ${
+                activeParentChild?.id === child.id
+                  ? 'bg-zinc-900 text-white'
+                  : 'bg-white text-zinc-600 border border-zinc-200 hover:bg-zinc-100'
+              }`}
+            >
+              {child.nameFa} ({child.classNameFa})
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 2. Assignments Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -267,7 +371,7 @@ export const AssignmentsView: React.FC = () => {
       </div>
 
       {/* Create Assignment Modal */}
-      {isCreateModalOpen && (
+      {isCreateModalOpen && canManageAssignments && (
         <div
           id="create-assignment-backdrop"
           className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-100"
@@ -307,11 +411,11 @@ export const AssignmentsView: React.FC = () => {
                 <div>
                   <label className="block font-medium text-zinc-700 mb-1">درس مربوطه</label>
                   <select
-                    value={newSubjectId}
+                    value={effectiveNewSubjectId}
                     onChange={e => setNewSubjectId(e.target.value)}
                     className="w-full h-9 px-2.5 border border-zinc-200 rounded-lg text-xs bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                   >
-                    {subjects.map(s => (
+                    {allowedSubjects.map(s => (
                       <option key={s.id} value={s.id}>
                         {s.nameFa}
                       </option>
@@ -321,11 +425,11 @@ export const AssignmentsView: React.FC = () => {
                 <div>
                   <label className="block font-medium text-zinc-700 mb-1">کلاس مخاطب</label>
                   <select
-                    value={newClassId}
+                    value={effectiveNewClassId}
                     onChange={e => setNewClassId(e.target.value)}
                     className="w-full h-9 px-2.5 border border-zinc-200 rounded-lg text-xs bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-950"
                   >
-                    {classes.map(c => (
+                    {allowedClasses.map(c => (
                       <option key={c.id} value={c.id}>
                         {c.nameFa}
                       </option>
@@ -377,7 +481,7 @@ export const AssignmentsView: React.FC = () => {
       )}
 
       {/* Student Submit Modal */}
-      {submittingAssignment && (
+      {submittingAssignment && isStudentRole && (
         <div
           id="student-submission-backdrop"
           className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-100"
@@ -450,7 +554,7 @@ export const AssignmentsView: React.FC = () => {
       )}
 
       {/* Teacher Grading Modal */}
-      {gradingAssignment && (
+      {gradingAssignment && canManageAssignments && (
         <div
           id="teacher-grading-backdrop"
           className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-100"
@@ -478,7 +582,7 @@ export const AssignmentsView: React.FC = () => {
                 {gradingAssignment.titleFa}
               </h4>
               <p className="text-zinc-500 mt-0.5">
-                دانش‌آموز: محمد رضایی • کلاس: {gradingAssignment.classNameFa}
+                کلاس: {gradingAssignment.classNameFa} • درس: {gradingAssignment.subjectNameFa}
               </p>
             </div>
 

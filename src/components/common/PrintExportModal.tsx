@@ -1,20 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { ClassRoom, Subject, Student, TimetableSlot } from '../../types';
 import {
   Printer,
   Download,
   FileSpreadsheet,
   FileText,
-  CalendarDays,
-  X,
-  CheckCircle2,
-  School,
-  UserCheck
+  CalendarDays
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../ui/dialog';
 import { Button } from '../ui/button';
-import { Badge } from '../ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
 
 interface PrintExportModalProps {
@@ -24,6 +18,12 @@ interface PrintExportModalProps {
   defaultStudentId?: string;
   defaultMode?: 'roster' | 'reportCard' | 'timetable';
 }
+
+const escapeCsvCell = (value: string | number | undefined): string => {
+  const raw = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+};
 
 export const PrintExportModal: React.FC<PrintExportModalProps> = ({
   open,
@@ -40,30 +40,68 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
     grades,
     role,
     currentTeacher,
+    currentStudent,
+    currentParent,
+    selectedParentChildId,
     getTeacherClasses,
-    getTeacherSubjects,
     showToast
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<'roster' | 'reportCard' | 'timetable'>(defaultMode);
+  const canAccessRoster = role === 'admin' || role === 'teacher';
+  const initialMode =
+    !canAccessRoster && defaultMode === 'roster' ? 'reportCard' : defaultMode;
 
-  // If teacher, only let them select their classes
-  const allowedClasses = role === 'teacher' && currentTeacher
-    ? getTeacherClasses(currentTeacher.id)
-    : classes;
+  const [activeTab, setActiveTab] = useState<'roster' | 'reportCard' | 'timetable'>(initialMode);
+
+  const allowedClasses = useMemo(() => {
+    if (role === 'teacher' && currentTeacher) {
+      return getTeacherClasses(currentTeacher.id);
+    }
+    if (role === 'student' && currentStudent) {
+      return classes.filter(c => c.id === currentStudent.classId);
+    }
+    if (role === 'parent' && currentParent) {
+      const childClassIds = new Set(
+        students.filter(s => currentParent.childrenIds.includes(s.id)).map(s => s.classId)
+      );
+      return classes.filter(c => childClassIds.has(c.id));
+    }
+    return classes;
+  }, [role, currentTeacher, getTeacherClasses, currentStudent, currentParent, students, classes]);
 
   const [selectedClassId, setSelectedClassId] = useState<string>(
     defaultClassId || allowedClasses[0]?.id || classes[0]?.id || ''
   );
+
+  const activeClassId = allowedClasses.some(c => c.id === selectedClassId)
+    ? selectedClassId
+    : allowedClasses[0]?.id || classes[0]?.id || '';
+
+  const scopedStudents = useMemo(() => {
+    if (role === 'student') {
+      return currentStudent ? [currentStudent] : [];
+    }
+    if (role === 'parent' && currentParent) {
+      const childIdSet = new Set(currentParent.childrenIds);
+      return students.filter(s => childIdSet.has(s.id));
+    }
+    return students.filter(s => s.classId === activeClassId);
+  }, [role, currentStudent, currentParent, students, activeClassId]);
+
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
-    defaultStudentId || students[0]?.id || ''
+    defaultStudentId || selectedParentChildId || scopedStudents[0]?.id || ''
   );
 
-  const currentClass = classes.find(c => c.id === selectedClassId) || classes[0];
-  const classStudents = students.filter(s => s.classId === selectedClassId);
-  const selectedStudent = students.find(s => s.id === selectedStudentId) || classStudents[0] || students[0];
+  const currentClass = allowedClasses.find(c => c.id === activeClassId) || allowedClasses[0] || classes[0];
+  const classStudents = scopedStudents;
+  const selectedStudent =
+    scopedStudents.find(s => s.id === (defaultStudentId || selectedStudentId)) ||
+    scopedStudents[0];
 
-  const studentGrades = grades.filter(g => g.studentId === selectedStudent?.id);
+  const studentGrades = useMemo(
+    () => grades.filter(g => g.studentId === selectedStudent?.id),
+    [grades, selectedStudent]
+  );
 
   // Print action
   const handlePrint = () => {
@@ -75,26 +113,50 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
     let csvContent = '';
     let filename = '';
 
-    if (activeTab === 'roster') {
-      filename = `لیست_کلاسی_${currentClass.nameFa}.csv`;
+    if (activeTab === 'roster' && canAccessRoster) {
+      filename = `لیست_کلاسی_${currentClass?.nameFa || 'class'}.csv`;
       csvContent = 'ردیف,کد دانش‌آموزی,نام و نام خانوادگی,پایه,معدل,درصد حضور,تماس ولی,وضعیت\n';
       classStudents.forEach((st, idx) => {
-        csvContent += `${idx + 1},${st.studentCode},"${st.nameFa}",پایه ${st.grade},${st.averageGrade},${st.attendanceRate}%,${st.parentPhone || st.emergencyContact},${st.status === 'active' ? 'فعال' : 'مشروط'}\n`;
+        csvContent += [
+          idx + 1,
+          escapeCsvCell(st.studentCode),
+          escapeCsvCell(st.nameFa),
+          escapeCsvCell(`پایه ${st.grade}`),
+          st.averageGrade,
+          `${st.attendanceRate}%`,
+          escapeCsvCell(st.parentPhone || st.emergencyContact),
+          escapeCsvCell(st.status === 'active' ? 'فعال' : 'مشروط')
+        ].join(',') + '\n';
       });
-    } else if (activeTab === 'reportCard') {
+    } else if (activeTab === 'reportCard' || !canAccessRoster) {
       filename = `کارنامه_${selectedStudent?.nameFa || 'دانش_آموز'}.csv`;
-      csvContent = 'ردیف,کد درس,عنوان درس,دپارتمان,ضریب واحد,نمره مستمر,نمره پایانی,وضعیت\n';
+      csvContent = 'ردیف,کد درس,عنوان درس,دپارتمان,ضریب واحد,نمره پایانی,وضعیت\n';
       subjects.forEach((sub, idx) => {
         const subGrades = studentGrades.filter(g => g.subjectId === sub.id);
-        const latestGrade = subGrades[0]?.score || (selectedStudent?.averageGrade ? +(selectedStudent.averageGrade + (Math.random() * 2 - 1)).toFixed(1) : 18);
-        csvContent += `${idx + 1},${sub.code},"${sub.nameFa}",${sub.departmentFa},${sub.credits},${latestGrade},${latestGrade >= 10 ? 'قبول' : 'مردود'}\n`;
+        const latestGrade = subGrades[0]?.score ?? selectedStudent?.averageGrade ?? 18;
+        csvContent += [
+          idx + 1,
+          escapeCsvCell(sub.code),
+          escapeCsvCell(sub.nameFa),
+          escapeCsvCell(sub.departmentFa),
+          sub.credits,
+          latestGrade,
+          escapeCsvCell(latestGrade >= 10 ? 'قبول' : 'مردود')
+        ].join(',') + '\n';
       });
     } else {
-      filename = `برنامه_هفتگی_${currentClass.nameFa}.csv`;
+      filename = `برنامه_هفتگی_${currentClass?.nameFa || 'class'}.csv`;
       csvContent = 'روز,زنگ,ساعت,عنوان درس,دبیر مدرس,اتاق\n';
-      const classSlots = timetable.filter(s => s.classId === selectedClassId);
+      const classSlots = timetable.filter(s => s.classId === activeClassId);
       classSlots.forEach(slot => {
-        csvContent += `${slot.dayFa},زنگ ${slot.period},"${slot.timeRange || ''}",${slot.subjectNameFa},${slot.teacherNameFa},اتاق ${slot.room}\n`;
+        csvContent += [
+          escapeCsvCell(slot.dayFa),
+          escapeCsvCell(`زنگ ${slot.period}`),
+          escapeCsvCell(slot.timeRange || ''),
+          escapeCsvCell(slot.subjectNameFa),
+          escapeCsvCell(slot.teacherNameFa),
+          escapeCsvCell(`اتاق ${slot.room}`)
+        ].join(',') + '\n';
       });
     }
 
@@ -148,13 +210,14 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
             <div className="flex items-center gap-3">
               <span className="text-xs font-semibold text-zinc-700">انتخاب کلاس:</span>
               <select
-                value={selectedClassId}
+                value={activeClassId}
                 onChange={e => setSelectedClassId(e.target.value)}
-                className="h-9 px-3 rounded-lg border border-zinc-200 text-xs bg-zinc-50 font-medium text-zinc-900"
+                disabled={allowedClasses.length <= 1}
+                className="h-9 px-3 rounded-lg border border-zinc-200 text-xs bg-zinc-50 font-medium text-zinc-900 disabled:opacity-70"
               >
                 {allowedClasses.map(c => (
                   <option key={c.id} value={c.id}>
-                    {c.nameFa} ({c.studentCount} دانش‌آموز)
+                    {c.nameFa} {canAccessRoster ? `(${c.studentCount} دانش‌آموز)` : ''}
                   </option>
                 ))}
               </select>
@@ -163,9 +226,10 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
                 <>
                   <span className="text-xs font-semibold text-zinc-700 mr-2">دانش‌آموز:</span>
                   <select
-                    value={selectedStudent?.id}
+                    value={selectedStudent?.id || ''}
                     onChange={e => setSelectedStudentId(e.target.value)}
-                    className="h-9 px-3 rounded-lg border border-zinc-200 text-xs bg-zinc-50 font-medium text-zinc-900"
+                    disabled={classStudents.length <= 1}
+                    className="h-9 px-3 rounded-lg border border-zinc-200 text-xs bg-zinc-50 font-medium text-zinc-900 disabled:opacity-70"
                   >
                     {classStudents.map(st => (
                       <option key={st.id} value={st.id}>
@@ -202,14 +266,19 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
           {/* Template Selector Tabs */}
           <Tabs
             value={activeTab}
-            onValueChange={v => setActiveTab(v as any)}
+            onValueChange={v => {
+              if (v === 'roster' && !canAccessRoster) return;
+              setActiveTab(v as 'roster' | 'reportCard' | 'timetable');
+            }}
             className="w-full"
           >
             <TabsList className="bg-white border border-zinc-200 p-1 w-full flex justify-start rounded-xl">
-              <TabsTrigger value="roster" className="text-xs gap-1.5 flex-1">
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>لیست کلاسی و حضور و غیاب دستی</span>
-              </TabsTrigger>
+              {canAccessRoster && (
+                <TabsTrigger value="roster" className="text-xs gap-1.5 flex-1">
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>لیست کلاسی و حضور و غیاب دستی</span>
+                </TabsTrigger>
+              )}
               <TabsTrigger value="reportCard" className="text-xs gap-1.5 flex-1">
                 <FileText className="w-4 h-4" />
                 <span>کارنامه رسمی و ریز نمرات تحصیلی</span>
@@ -224,7 +293,7 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
             <div className="mt-4 bg-white p-6 sm:p-8 rounded-2xl border border-zinc-300 shadow-sm print:p-0 print:border-none print:shadow-none min-h-[500px]">
               
               {/* TAB 1: Class Roster Sheet */}
-              <TabsContent value="roster" className="m-0 space-y-4">
+              {canAccessRoster && <TabsContent value="roster" className="m-0 space-y-4">
                 {/* Official School Header */}
                 <div className="border-b-2 border-zinc-900 pb-4 flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -292,7 +361,7 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
                     <div className="w-32 border-b border-zinc-400"></div>
                   </div>
                 </div>
-              </TabsContent>
+              </TabsContent>}
 
               {/* TAB 2: Official Student Report Card */}
               <TabsContent value="reportCard" className="m-0 space-y-4">
@@ -431,7 +500,7 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
                         </td>
                         {periods.map(p => {
                           const slot = timetable.find(
-                            s => s.classId === selectedClassId && s.day === day.key && s.period === p.period
+                            s => s.classId === activeClassId && s.day === day.key && s.period === p.period
                           );
                           return (
                             <td key={p.period} className="p-2.5 border border-zinc-300 text-center">

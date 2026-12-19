@@ -32,8 +32,10 @@ export const SubjectDetailsModal: React.FC<SubjectDetailsModalProps> = ({
   onOpenChange,
   onEdit
 }) => {
-  const { teachers, classes, timetable, assignments } = useApp();
+  const { role, teachers, classes, timetable, assignments } = useApp();
   const [activeTabName, setActiveTabName] = useState('overview');
+  const isAdmin = role === 'admin';
+  const isStaff = role === 'admin' || role === 'teacher';
 
   if (!subject) return null;
 
@@ -96,19 +98,21 @@ export const SubjectDetailsModal: React.FC<SubjectDetailsModalProps> = ({
               </p>
             </div>
 
-            {/* Quick Action */}
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => {
-                onOpenChange(false);
-                onEdit(subject);
-              }}
-              className="text-xs gap-1.5 self-start md:self-center shrink-0"
-            >
-              <Edit className="w-3.5 h-3.5" />
-              <span>ویرایش سرفصل درس</span>
-            </Button>
+            {/* Quick Action - Admin Only */}
+            {isAdmin && (
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  onOpenChange(false);
+                  onEdit(subject);
+                }}
+                className="text-xs gap-1.5 self-start md:self-center shrink-0"
+              >
+                <Edit className="w-3.5 h-3.5" />
+                <span>ویرایش سرفصل درس</span>
+              </Button>
+            )}
           </div>
 
           {/* Quick Metrics Bar */}
@@ -240,12 +244,14 @@ export const SubjectDetailsModal: React.FC<SubjectDetailsModalProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-zinc-100 text-xs text-zinc-600">
+                    {isStaff && (
+                      <div>
+                        <span className="text-zinc-400 block mb-0.5">شماره تماس مستقیم:</span>
+                        <span className="font-medium text-zinc-900" dir="ltr">{teacher.phone}</span>
+                      </div>
+                    )}
                     <div>
-                      <span className="text-zinc-400 block mb-0.5">شماره تماس مستقیم:</span>
-                      <span className="font-medium text-zinc-900" dir="ltr">{teacher.phone}</span>
-                    </div>
-                    <div>
-                      <span className="text-zinc-400 block mb-0.5">پست الکترونیکی:</span>
+                      <span className="text-zinc-400 block mb-0.5">پست الکترونیکی سازمانی:</span>
                       <span className="font-medium text-zinc-900">{teacher.email}</span>
                     </div>
                   </div>

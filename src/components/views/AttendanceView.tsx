@@ -1,21 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import { useApp } from '../../context/AppContext';
 import { AttendanceStatus } from '../../types';
 import {
-  UserCheck,
-  Calendar,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  AlertCircle,
   Save,
   CheckCheck,
   Search,
   Users,
   Printer,
   Zap,
-  Lock,
-  ArrowRightLeft
+  Lock
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
@@ -34,9 +27,12 @@ export const AttendanceView: React.FC = () => {
     markAttendance,
     markAllAttendance,
     role,
+    authenticatedUser,
     currentTeacherId,
     setCurrentTeacherId,
     currentTeacher,
+    currentStudent,
+    currentParent,
     getTeacherClasses,
     language,
     t,
@@ -44,7 +40,23 @@ export const AttendanceView: React.FC = () => {
   } = useApp();
 
   const isTeacherRole = role === 'teacher' && !!currentTeacher;
-  const allowedClasses = isTeacherRole ? getTeacherClasses(currentTeacher.id) : classes;
+  const isStudentRole = role === 'student';
+  const isParentRole = role === 'parent';
+  const canEditAttendance = role === 'admin' || role === 'teacher';
+
+  const allowedClasses = useMemo(() => {
+    if (isTeacherRole && currentTeacher) return getTeacherClasses(currentTeacher.id);
+    if (isStudentRole && currentStudent) {
+      return classes.filter(c => c.id === currentStudent.classId);
+    }
+    if (isParentRole && currentParent) {
+      const childClassIds = new Set(
+        students.filter(s => currentParent.childrenIds.includes(s.id)).map(s => s.classId)
+      );
+      return classes.filter(c => childClassIds.has(c.id));
+    }
+    return classes;
+  }, [isTeacherRole, currentTeacher, getTeacherClasses, isStudentRole, currentStudent, isParentRole, currentParent, students, classes]);
 
   const [selectedClassId, setSelectedClassId] = useState<string>(
     allowedClasses[0]?.id || classes[0]?.id || 'c-8a'
@@ -52,6 +64,7 @@ export const AttendanceView: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string>('2026-09-08');
   const [selectedPeriod, setSelectedPeriod] = useState<number>(1);
   const [searchFilter, setSearchFilter] = useState<string>('');
+  const deferredSearch = useDeferredValue(searchFilter);
 
   // Modals
   const [isQuickAttendanceOpen, setIsQuickAttendanceOpen] = useState(false);
@@ -62,42 +75,76 @@ export const AttendanceView: React.FC = () => {
     ? selectedClassId
     : allowedClasses[0]?.id || classes[0]?.id || '';
 
-  const classStudents = students.filter(s => s.classId === activeClassId);
-  const filteredStudents = classStudents.filter(
-    s =>
-      s.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      s.nameFa.includes(searchFilter) ||
-      s.studentCode.toLowerCase().includes(searchFilter.toLowerCase())
-  );
+  const classStudents = useMemo(() => {
+    if (isStudentRole) {
+      return currentStudent ? [currentStudent] : [];
+    }
+    if (isParentRole && currentParent) {
+      const childIds = new Set(currentParent.childrenIds);
+      return students.filter(s => childIds.has(s.id) && s.classId === activeClassId);
+    }
+    return students.filter(s => s.classId === activeClassId);
+  }, [isStudentRole, currentStudent, isParentRole, currentParent, students, activeClassId]);
 
-  const currentAttendance = classStudents.map(student => {
-    const record = attendance.find(
-      a =>
-        a.studentId === student.id &&
-        a.date === selectedDate &&
-        a.period === selectedPeriod
+  const filteredStudents = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    if (!q) return classStudents;
+    return classStudents.filter(
+      s =>
+        s.name.toLowerCase().includes(q) ||
+        s.nameFa.includes(q) ||
+        s.studentCode.toLowerCase().includes(q)
     );
-    return {
-      student,
-      status: record?.status || ('present' as AttendanceStatus),
-      notes: record?.notes || ''
-    };
-  });
+  }, [classStudents, deferredSearch]);
 
-  const presentCount = currentAttendance.filter(a => a.status === 'present').length;
-  const absentCount = currentAttendance.filter(a => a.status === 'absent').length;
-  const lateCount = currentAttendance.filter(a => a.status === 'late').length;
-  const excusedCount = currentAttendance.filter(a => a.status === 'excused').length;
+  const attendanceRecordByStudent = useMemo(() => {
+    const map = new Map<string, (typeof attendance)[number]>();
+    for (const rec of attendance) {
+      if (rec.date === selectedDate && rec.period === selectedPeriod) {
+        map.set(rec.studentId, rec);
+      }
+    }
+    return map;
+  }, [attendance, selectedDate, selectedPeriod]);
+
+  const { currentAttendanceMap, presentCount, absentCount, lateCount, excusedCount } = useMemo(() => {
+    const statusMap = new Map<string, { status: AttendanceStatus; notes: string }>();
+    let present = 0;
+    let absent = 0;
+    let late = 0;
+    let excused = 0;
+
+    for (const student of classStudents) {
+      const record = attendanceRecordByStudent.get(student.id);
+      const status: AttendanceStatus = record?.status || 'present';
+      statusMap.set(student.id, { status, notes: record?.notes || '' });
+      if (status === 'present') present += 1;
+      else if (status === 'absent') absent += 1;
+      else if (status === 'late') late += 1;
+      else if (status === 'excused') excused += 1;
+    }
+
+    return {
+      currentAttendanceMap: statusMap,
+      presentCount: present,
+      absentCount: absent,
+      lateCount: late,
+      excusedCount: excused
+    };
+  }, [classStudents, attendanceRecordByStudent]);
 
   const handleStatusChange = (studentId: string, status: AttendanceStatus, notes?: string) => {
+    if (!canEditAttendance) return;
     markAttendance(studentId, activeClassId, selectedDate, selectedPeriod, status, notes);
   };
 
   const handleMarkAllPresent = () => {
+    if (!canEditAttendance) return;
     markAllAttendance(activeClassId, selectedDate, selectedPeriod, 'present');
   };
 
   const handleSaveSession = () => {
+    if (!canEditAttendance) return;
     showToast(
       language === 'fa' ? 'دفتر ثبت حضور و غیاب ذخیره شد' : 'Attendance Session Saved',
       language === 'fa'
@@ -129,20 +176,22 @@ export const AttendanceView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-center">
-            <span className="text-[11px] text-zinc-500">تغییر حساب دبیر:</span>
-            <select
-              value={currentTeacherId}
-              onChange={e => setCurrentTeacherId(e.target.value)}
-              className="h-8 px-2 rounded-lg border border-amber-300 bg-white text-xs text-zinc-800 font-medium"
-            >
-              {teachers.map(t => (
-                <option key={t.id} value={t.id}>
-                  {t.nameFa} ({t.specialtyFa || t.specialty})
-                </option>
-              ))}
-            </select>
-          </div>
+          {authenticatedUser?.role === 'admin' && (
+            <div className="flex items-center gap-2 self-end sm:self-center">
+              <span className="text-[11px] text-zinc-500">تغییر حساب دبیر:</span>
+              <select
+                value={currentTeacherId}
+                onChange={e => setCurrentTeacherId(e.target.value)}
+                className="h-8 px-2 rounded-lg border border-amber-300 bg-white text-xs text-zinc-800 font-medium"
+              >
+                {teachers.map(t => (
+                  <option key={t.id} value={t.id}>
+                    {t.nameFa} ({t.specialtyFa || t.specialty})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
 
@@ -154,51 +203,57 @@ export const AttendanceView: React.FC = () => {
           </h2>
           <p className="text-xs text-zinc-500 mt-0.5">
             {language === 'fa'
-              ? 'ثبت برخط و هوشمند حضور و غیاب با امکان گزارش‌گیری و صدور خروجی A4 و اکسل'
-              : 'Record class attendance with automated notification dispatch to guardians.'}
+              ? canEditAttendance
+                ? 'ثبت برخط و هوشمند حضور و غیاب با امکان گزارش‌گیری و صدور خروجی A4 و اکسل'
+                : 'مشاهده وضعیت حضور و غیاب ثبت‌شده بر اساس زنگ و تاریخ'
+              : canEditAttendance
+              ? 'Record class attendance with automated notification dispatch to guardians.'
+              : 'View recorded attendance status by date and period.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
-          <Button
-            variant="default"
-            size="sm"
-            onClick={() => setIsQuickAttendanceOpen(true)}
-            className="gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800"
-          >
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span>ثبت سریع کلاسی</span>
-          </Button>
+        {canEditAttendance && (
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setIsQuickAttendanceOpen(true)}
+              className="gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-400" />
+              <span>ثبت سریع کلاسی</span>
+            </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsPrintModalOpen(true)}
-            className="gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5 text-zinc-600" />
-            <span>چاپ لیست و اکسل</span>
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsPrintModalOpen(true)}
+              className="gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5 text-zinc-600" />
+              <span>چاپ لیست و اکسل</span>
+            </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleMarkAllPresent}
-            className="gap-1.5"
-          >
-            <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{t.markAllPresent}</span>
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
-            onClick={handleSaveSession}
-            className="gap-1.5"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>{language === 'fa' ? 'ذخیره جلسه' : 'Save'}</span>
-          </Button>
-        </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleMarkAllPresent}
+              className="gap-1.5"
+            >
+              <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{t.markAllPresent}</span>
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={handleSaveSession}
+              className="gap-1.5"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{language === 'fa' ? 'ذخیره جلسه' : 'Save'}</span>
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* 2. Filter Bar: Class, Date, Period */}
@@ -208,11 +263,13 @@ export const AttendanceView: React.FC = () => {
           <select
             value={activeClassId}
             onChange={e => setSelectedClassId(e.target.value)}
-            className="w-full h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-800 focus:outline-hidden"
+            disabled={allowedClasses.length <= 1}
+            className="w-full h-9 text-xs bg-white border border-zinc-200 rounded-lg px-2.5 text-zinc-800 focus:outline-hidden disabled:opacity-70"
           >
             {allowedClasses.map(c => (
               <option key={c.id} value={c.id}>
-                {language === 'fa' ? c.nameFa : c.name} ({c.studentCount} دانش‌آموز)
+                {language === 'fa' ? c.nameFa : c.name}
+                {canEditAttendance ? ` (${c.studentCount} دانش‌آموز)` : ''}
               </option>
             ))}
           </select>
@@ -306,8 +363,21 @@ export const AttendanceView: React.FC = () => {
         <CardContent className="p-0">
           <div className="divide-y divide-zinc-100">
             {filteredStudents.map((student, idx) => {
-              const record = currentAttendance.find(a => a.student.id === student.id);
+              const record = currentAttendanceMap.get(student.id);
               const currentStatus = record?.status || 'present';
+
+              const statusBadgeStyles: Record<AttendanceStatus, string> = {
+                present: 'bg-emerald-600 text-white',
+                absent: 'bg-rose-600 text-white',
+                late: 'bg-amber-500 text-white',
+                excused: 'bg-blue-600 text-white'
+              };
+              const statusLabelMap: Record<AttendanceStatus, string> = {
+                present: t.present,
+                absent: t.absent,
+                late: t.late,
+                excused: t.excused
+              };
 
               return (
                 <div
@@ -334,53 +404,31 @@ export const AttendanceView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Status Badges / Buttons */}
-                  <div className="flex items-center gap-1.5 self-end sm:self-center">
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(student.id, 'present')}
-                      className={`px-2.5 py-1 text-xs rounded-md transition-colors font-medium ${
-                        currentStatus === 'present'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                      }`}
+                  {/* Status Badges (Read-only for Student/Parent) or Controls (Admin/Teacher) */}
+                  {canEditAttendance ? (
+                    <div className="flex items-center gap-1.5 self-end sm:self-center">
+                      {(['present', 'absent', 'late', 'excused'] as AttendanceStatus[]).map(status => (
+                        <button
+                          key={status}
+                          type="button"
+                          onClick={() => handleStatusChange(student.id, status)}
+                          className={`px-2.5 py-1 text-xs rounded-md transition-colors font-medium ${
+                            currentStatus === status
+                              ? statusBadgeStyles[status]
+                              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                          }`}
+                        >
+                          {statusLabelMap[status]}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span
+                      className={`px-3 py-1 text-xs rounded-md font-medium self-end sm:self-center ${statusBadgeStyles[currentStatus]}`}
                     >
-                      {t.present}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(student.id, 'absent')}
-                      className={`px-2.5 py-1 text-xs rounded-md transition-colors font-medium ${
-                        currentStatus === 'absent'
-                          ? 'bg-rose-600 text-white'
-                          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                      }`}
-                    >
-                      {t.absent}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(student.id, 'late')}
-                      className={`px-2.5 py-1 text-xs rounded-md transition-colors font-medium ${
-                        currentStatus === 'late'
-                          ? 'bg-amber-500 text-white'
-                          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                      }`}
-                    >
-                      {t.late}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(student.id, 'excused')}
-                      className={`px-2.5 py-1 text-xs rounded-md transition-colors font-medium ${
-                        currentStatus === 'excused'
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                      }`}
-                    >
-                      {t.excused}
-                    </button>
-                  </div>
+                      {statusLabelMap[currentStatus]}
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -388,20 +436,22 @@ export const AttendanceView: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* Quick Attendance Modal */}
-      <QuickAttendanceModal
-        open={isQuickAttendanceOpen}
-        onOpenChange={setIsQuickAttendanceOpen}
-        defaultClassId={activeClassId}
-      />
-
-      {/* Print / Export Modal */}
-      <PrintExportModal
-        open={isPrintModalOpen}
-        onOpenChange={setIsPrintModalOpen}
-        defaultClassId={activeClassId}
-        defaultMode="roster"
-      />
+      {/* Quick Attendance & Print Modals (Admin/Teacher only) */}
+      {canEditAttendance && (
+        <>
+          <QuickAttendanceModal
+            open={isQuickAttendanceOpen}
+            onOpenChange={setIsQuickAttendanceOpen}
+            defaultClassId={activeClassId}
+          />
+          <PrintExportModal
+            open={isPrintModalOpen}
+            onOpenChange={setIsPrintModalOpen}
+            defaultClassId={activeClassId}
+            defaultMode="roster"
+          />
+        </>
+      )}
     </div>
   );
 };

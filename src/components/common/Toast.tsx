@@ -1,9 +1,10 @@
 import React from 'react';
-import { useApp } from '../../context/AppContext';
+import { useToastActions, useToastState } from '../../context/ToastContext';
 import { CheckCircle2, AlertCircle, Info, AlertTriangle, X } from 'lucide-react';
 
-export const ToastContainer: React.FC = () => {
-  const { toasts, removeToast } = useApp();
+export const ToastContainer: React.FC = React.memo(() => {
+  const toasts = useToastState();
+  const { removeToast } = useToastActions();
 
   if (toasts.length === 0) return null;
 
@@ -53,4 +54,5 @@ export const ToastContainer: React.FC = () => {
       })}
     </div>
   );
-};
+});
+ToastContainer.displayName = 'ToastContainer';
